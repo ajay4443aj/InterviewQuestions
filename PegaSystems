@@ -1,0 +1,43 @@
+L1 round:-
+
+- class not found exception
+- Comparing strings created using new and using constant literal.
+- Comparing ref of 2 objects ( Employee e1 = new Employee("Ajay");
+                               Employee e2 = new Employee("Ajay");
+                               if(e1 == e2)
+                               if(e1.equals(e2))
+- Have u seen OOM error ? if so how did u handle it?
+- Dynamic class loading
+- write example for overloading and overriding.
+- reverse string
+- exceptions order
+- how do u improve query performance
+- write code that will take a,b as i/p and return their sum , using multi-threading.
+- find the default weight from a bag of 10 balls using balancer in least no.of steps
+- which health matrics tools u will use.
+- How is authentication/authorization implemented in your proj?
+
+
+
+L2 Round:-
+
+- class not found
+- OOM error
+- if your scheduler service is breaking at 2:30 am and u login at 10:00 am then will how will u handle that data which gets lost during this period?
+- How much data is being fetched from decisioning service?
+- what kind of data u fetch from the service?
+- your project use case?
+- Whats is this multi-tenancy?
+- How did u increase SP efficiency by 40%?
+- How did u save 1000 - 1200 dollars/month to the client? What is your solution? Explin what was there earlier and what u have introduced that saved costs?
+- Is that solution future ready/robust? bcs in future also multiple resources gets created.
+- What AI tools u used?
+- How much growth in perf u see after integrating AI tools to your code?
+- Team size
+- your high and low moments
+- Find the total sum of left and right elements and put that sum at that particular position in an Array
+- Inserting Employee object into Hashset
+- Dynamic class loading? In how many ways u load classes in java?
+
+
+

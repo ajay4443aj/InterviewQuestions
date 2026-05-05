@@ -1,0 +1,374 @@
+N+1 Query problem.
+==================
+
+Relationship:
+
+One User → Many Orders
+
+User 1 ────> Order A
+        ────> Order B
+        ────> Order C
+
+@Entity
+public class User {
+
+    @Id
+    private Long id;
+
+    private String name;
+
+    @OneToMany(mappedBy = "user", fetch = FetchType.LAZY)
+    private List<Order> orders;
+}
+
+
+@Entity
+public class Order {
+
+    @Id
+    private Long id;
+
+    private Double amount;
+
+    @ManyToOne
+    private User user;
+}
+
+
+
+
+2️⃣ EAGER vs LAZY (VERY IMPORTANT FIRST)
+🔹 LAZY Loading (default for collections)
+
+Don’t load related data until I ask for it.
+
+@OneToMany(fetch = FetchType.LAZY)
+
+
+User data loads first
+
+Orders load only when accessed
+
+🔹 EAGER Loading
+
+Load everything immediately.
+
+@OneToMany(fetch = FetchType.EAGER)
+
+
+User + Orders loaded together
+
+
+3️⃣ NOW… the N+1 PROBLEM 💣
+
+List<User> users = userRepository.findAll();
+
+for (User user : users) {
+    System.out.println(user.getOrders().size());
+}
+
+
+Step-by-step execution:
+1️⃣ First query (1)
+SELECT * FROM users;
+
+
+👉 Suppose this returns N users (say 10 users)
+
+2️⃣ For EACH user, Hibernate fires a query 😨
+SELECT * FROM orders WHERE user_id = 1;
+SELECT * FROM orders WHERE user_id = 2;
+SELECT * FROM orders WHERE user_id = 3;
+...
+
+
+👉 N more queries
+
+Total queries = 1 + N
+
+🔥 This is the N+1 problem 🔥
+
+
+
+
+7️⃣ “Then why not use EAGER?” 🤔
+
+❌ BAD IDEA in real projects
+
+@OneToMany(fetch = FetchType.EAGER)
+
+Why?
+
+Loads huge data even when not needed
+
+Can cause:
+
+Memory issues
+Cartesian explosion
+Slow startup
+
+👉 EAGER solves N+1 but creates bigger problems
+
+
+
+
+8️⃣ Correct & professional solutions ✅
+✅ Solution 1: JOIN FETCH (BEST & MOST USED)
+@Query("SELECT u FROM User u JOIN FETCH u.orders")
+List<User> findAllUsersWithOrders();
+
+//internally
+SELECT u.*, o.*
+FROM users u
+JOIN orders o ON u.id = o.user_id;
+
+
+👉 Hibernate fires ONLY ONE QUERY
+
+✅ Solution 2: EntityGraph
+@EntityGraph(attributePaths = "orders")
+List<User> findAll();
+
+It is a declarative way to control fetch plan.
+Instead of writing JPQL JOIN manually, you say:
+While fetching User → also fetch Orders
+
+Clean & readable 👍
+
+✅ Solution 3: Batch Fetching
+@BatchSize(size = 10)
+
+SELECT * FROM orders
+WHERE user_id IN (1,2,3,4,5,6,...,10);
+
+Reduces N queries to fewer batches.
+
+
+N+1 happens when lazy-loaded relationships are accessed in a loop, causing one query for parents and N queries for children.
+
+
+
+| Relationship  | Default FetchType |
+| ------------- | ----------------- |
+| `@OneToMany`  | **LAZY**          |
+| `@ManyToMany` | **LAZY**          |
+| `@ManyToOne`  | **EAGER**         |
+| `@OneToOne`   | **EAGER**         |
+=============================================================================================================
+
+
+CASCADING
+=========
+
+1️⃣ First: What does cascade mean?
+
+👉 Cascade means: “If I do something to the parent, automatically do the same thing to the child.”
+
+Think:
+
+Parent action → Child follows
+
+Real life 🧠
+
+You delete a folder
+
+All files inside get deleted automatically
+
+👉 That is cascade
+
+
+
+3️⃣ Where do we use cascade?
+👉 On relationships between entities
+
+Mostly on:
+
+@OneToMany
+@OneToOne
+
+
+4️⃣ Example: User → Orders (classic)
+Without cascade ❌
+User user = new User();
+user.setName("Ajay");
+
+Order order1 = new Order(100);
+Order order2 = new Order(200);
+
+// manually save orders
+orderRepo.save(order1);
+orderRepo.save(order2);
+
+// then save user
+userRepo.save(user);
+
+Messy 😵
+
+5️⃣ With cascade = ALL ✅
+Entity mapping
+@Entity
+public class User {
+
+    @Id
+    private Long id;
+
+    private String name;
+
+    @OneToMany(mappedBy = "user", cascade = CascadeType.ALL)
+    private List<Order> orders;
+}
+
+@Entity
+public class Order {
+
+    @Id
+    private Long id;
+
+    private Double amount;
+
+    @ManyToOne
+    private User user;
+}
+
+Service code (CLEAN ✨)
+User user = new User();
+user.setName("Ajay");
+
+Order o1 = new Order(100);
+Order o2 = new Order(200);
+
+o1.setUser(user);
+o2.setUser(user);
+
+user.setOrders(List.of(o1, o2));
+
+// Only save parent
+userRepository.save(user);
+
+
+👉 Hibernate will:
+
+Save User
+
+Save Order 1
+Save Order 2
+🔥 Automatically
+
+
+6️⃣ What does CascadeType.ALL include?
+CascadeType.ALL =
+    PERSIST +
+    MERGE +
+    REMOVE +
+    REFRESH +
+    DETACH
+
+
+ 8️⃣ When NOT to use CascadeType.ALL ❌ (VERY IMPORTANT)
+❌ On @ManyToOne
+@ManyToOne(cascade = CascadeType.ALL) // DANGEROUS
+private User user;
+
+
+🚨 Why dangerous?
+
+Deleting one order
+Can delete the user
+And all other orders 😱   
+
+
+Cascade defines whether operations on a parent entity should automatically propagate 
+to its associated child entities.
+
+
+=============================================================================================================
+
+🔹 Pass by Value vs Pass by Reference in Java
+❗ First, the most important truth
+
+Java is 100% PASS BY VALUE.
+There is NO pass-by-reference in Java.
+
+Example with Primitive Types
+public class Test {
+    public static void main(String[] args) {
+        int x = 10;
+        change(x);
+        System.out.println(x); // 10
+    }
+
+    static void change(int x) {
+        x = 20;
+    }
+}
+
+What happens in memory?
+main(): x = 10
+change(): x = 10 (copy)
+
+x in change() → changed to 20
+original x → remains 10
+
+
+✔ Output: 10
+✔ Primitive values are copied
+✔ No impact on original variable
+
+
+2️⃣ What happens with Objects (Main Confusion Area)
+Example
+class Employee {
+    int salary;
+}
+
+public class Test {
+    public static void main(String[] args) {
+        Employee e = new Employee();
+        e.salary = 50000;
+
+        update(e);
+        System.out.println(e.salary); // 60000
+    }
+
+    static void update(Employee emp) {
+        emp.salary = 60000;
+    }
+}
+
+❓ Why did salary change?
+Memory Explanation
+
+e stores address of Employee object (say 0x100)
+
+That address is copied into emp
+
+Both point to same object in heap
+
+
+✔ Changing object state affects original
+
+
+🔑 Key Rule (Read This First)
+Java always passes a COPY of the reference, never the reference itself.
+
+In Java, references are passed by value. When we modify the object through the reference, 
+changes are visible. But when we reassign the reference itself, the change is local to the method and 
+does not affect the caller.
+
+Code
+static void swap(Employee e1, Employee e2) {
+    Employee temp = e1;
+    e1 = e2;
+    e2 = temp;
+}
+
+Call
+Employee a = new Employee(); // 0x100
+Employee b = new Employee(); // 0x200
+
+swap(a, b);
+
+✔ a and b are unchanged
+❌ Objects are NOT swapped
+
+=============================================================================================================

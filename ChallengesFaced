@@ -1,0 +1,7 @@
+
+
+1) while working on scheduler i was not fully aware how things might not work for ThreadLocal
+in case of multithreading.
+👉 When work moves to another thread (async), that stored data is not available unless we pass it manually.
+Almost 1 day i spent in debugging this issue.. atlast found the cause
+

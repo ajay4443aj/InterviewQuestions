@@ -1,0 +1,773 @@
+This service is a scheduler-driven data ingestion microservice.
+
+We use a multi-tenant architecture where tenant IDs are read from configuration.
+For each tenant, we set the tenant identifier into a ThreadLocal using TenantContext.
+This allows the currently executing thread to carry tenant identity throughout the execution.
+
+
+
+
+ ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(5);
+        executor.setMaxPoolSize(20);
+        executor.setQueueCapacity(100);
+        executor.setThreadNamePrefix("location-async-");
+        executor.initialize();
+
+ We can have 5 core threads running 5 tasks at a time.
+ New tasks go into the queue.
+ Only when the queue is completely full, additional threads are created one by one, up to max = 10.
+
+
+
+“Using ArrayNode directly at API boundaries is brittle; I prefer JsonNode and then validate isArray() before casting.”
+
+
+
+
+In our project, WebClient config is already handled in the multitenancy utility.
+We extend TenantWebClientConfig and TenantWebClient so Spring can use that tenant-aware WebClient without us creating beans manually.
+
+
+
+===========================================================================================
+
+
+Basic Webclient design
+
+@Configuration
+public class WebClientConfig {
+
+    @Bean
+    public WebClient webClient() {
+        return WebClient.builder()
+                .baseUrl("https://api.example.com")
+                .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .build();
+    }
+}
+
+@Service
+public class UserService {
+
+    private final WebClient webClient;
+
+    public UserService(WebClient webClient) {
+        this.webClient = webClient;
+    }
+
+    public JsonNode createUser(CreateUserRequest request) {
+
+        return webClient.post()                 // ① HTTP method
+                .uri("/users")                  // ② endpoint (baseUrl already set)
+                .bodyValue(request)              // ③ request body → JSON
+                .retrieve()                      // ④ execute request
+                .bodyToMono(JsonNode.class)      // ⑤ map response
+                .block();                        // ⑥ wait for response
+    }
+
+     public JsonNode getPostById(Integer id) {
+            return webClient
+                    .get()                           // 1️⃣ HTTP method
+                    .uri("/posts/{id}", id)          // 2️⃣ URI + path variable
+                    .retrieve()                      // 3️⃣ Execute request
+                    .bodyToMono(JsonNode.class)  // 4️⃣ Convert response
+                    .block();                        // 5️⃣ Get actual object
+        }
+}
+
+===========================================================================================
+
+Assume:
+
+orgIds = [101, 102, 103]
+Thread = location-async-1
+
+T1: pick orgId = 101
+T2: call processOrg(101)
+        |
+        |--> call Location API   (BLOCKING)
+        |--> wait for response
+        |
+        |--> call FT API         (BLOCKING)
+        |--> wait for response
+        |
+        |--> call FS API         (BLOCKING)
+        |--> wait for response
+        |
+        |--> build unique URLs
+T3: processOrg(101) RETURNS
+
+
+T4: pick orgId = 102
+T5: call processOrg(102)
+....
+.....
+===========================================================================================
+
+This is how we convert JsonNode to List<Entity>
+
+ ArrayNode response = (ArrayNode) webClient.fetchApiResponse(orgId, locationKeysUrl, tenantId);
+            if (response != null) {
+                for (JsonNode node : response) {
+                    list.add(new LocationDetails(
+                            node.get("orgId").asText(),
+                            node.get("locationType").asText(),
+                            node.get("locationId").asText()
+                    ));
+                }
+            }
+===========================================================================================
+
+Even if an external API allows only a limited number of requests, the non‑blocking approach is NOT useless.
+It doesn’t increase how many calls you’re allowed to make — it reduces how much your system suffers while waiting.
+
+Blocking approach:- thread has to wait until response arrives
+
+Non-Blocking approach:- Thread fires request and immediately frees it and can execute other tasks.
+                        Once we get response from prev thread then it will be processed.
+                        So no waiting period here.
+===========================================================================================
+
+
+How rate limiting is handled in REACTIVE
+
+1️⃣ flatMap(concurrency = N) (MOST IMPORTANT)
+Flux.fromIterable(urls)
+    .flatMap(url -> callApi(url), 10)
+
+
+Meaning:
+
+“At most 10 in-flight requests at any moment”
+
+
+2️⃣ Rate limiter (requests per second)
+Example
+
+External API allows:
+20 requests / second
+
+Use:
+Resilience4j RateLimiter
+Bucket4j
+
+Reactive example:
+
+RateLimiterConfig config = RateLimiterConfig.custom()
+        .limitForPeriod(20)
+        .limitRefreshPeriod(Duration.ofSeconds(1))
+        .timeoutDuration(Duration.ofMillis(500))
+        .build();
+
+
+Now:
+
+Even if code tries 1000 calls
+Only 20/sec go out
+
+
+
+4️⃣ Retry + jitter (429 handling)
+
+Even with limits:
+
+429 can happen
+
+So we add:
+
+.retryWhen(
+   Retry.backoff(3, Duration.ofMillis(200))
+        .jitter(0.5)
+        .filter(e -> is429(e))
+)
+
+
+This:
+
+Avoids retry storms
+
+Smooths traffic
+
+===========================================================================================
+
+
+Aspect                 Blocking                              Non‑Blocking
+--------------------   -----------------------------------   ----------------------------------------
+Thread usage           High                                  Low
+I/O wait               Blocks threads                        No thread waiting
+Concurrency             Limited by number of threads          High (many in‑flight requests)
+Memory usage           High                                  Low
+Handling slow APIs     Poor (threads get stuck)              Graceful (threads stay free)
+Best suited for        Simple CRUD / low traffic apps        I/O‑heavy, high‑concurrency systems
+
+
+===========================================================================================
+
+
+1️⃣ First: are you right about CompletableFuture + .block()?
+
+Yes. 100% right.
+
+CompletableFuture ≠ non-blocking by default
+
+Why?
+
+Because your WebClient call is blocking 👇
+
+.bodyToMono(String.class)
+.block();
+
+What actually happens today
+
+CompletableFuture.runAsync() → uses a thread from ExecutorService
+
+That thread calls webClient.fetchApiResponse(...)
+Inside → .block() parks the thread
+Thread waits until HTTP response arrives
+Retry also happens on the same blocked thread
+
+===========================================================================================
+
+
+
+✅ Where do the threads come from if there’s no ExecutorService?
+In Spring WebFlux, when you use WebClient (Reactor Netty), threads are provided by the Reactor Netty event-loop thread pool, not by an ExecutorService that you create.
+Think of it like this
+
+In blocking code, you create/manage threads (ExecutorService) because each request waits.
+In non-blocking code, you don’t need a thread per request because threads don’t wait; they handle events.
+
+So threads still exist — they’re just managed by the reactive runtime.
+
+
+
+.flatMap(url -> ..., 10)
+This does NOT mean:
+10 threads
+
+It means:
+10 in-flight async operations
+
+
+Threads come from Reactor Netty’s event loop.
+You don’t manage them.
+Concurrency is controlled by flatMap, not threads.
+===========================================================================================
+
+
+Mono and Flux are Reactor’s reactive types that represent asynchronous streams.
+
+Mono<T> represents 0 or 1 item (like a single response from an API).
+Flux<T> represents 0 to N items (like processing many URLs or a stream of events).
+
+They are lazy—nothing runs until someone subscribes.
+And they’re non-blocking because they don’t call .block(); instead, they register callbacks and let the runtime notify us when data arrives.
+
+1) Why .bodyToMono(String.class) is non-blocking
+Say this:
+
+When I call webClient.get().retrieve().bodyToMono(String.class), it doesn’t wait for the response.
+It returns immediately with a Mono that represents “the future response body.”
+The thread is released back to the event loop, and when the response arrives, Reactor continues the pipeline.
+
+
+2) Flux + flatMap = many calls concurrently, still non-blocking
+Your code:
+JavaFlux.fromIterable(urlList)  .flatMap(url -> webClientUtil.fetchApiResponse(...), maxConcurrencyPerOrg)  .collectList();``Show more lines
+How to explain:
+
+Flux.fromIterable(urlList) creates a stream of URLs.
+flatMap triggers async calls for each URL and merges results as they complete.
+maxConcurrencyPerOrg provides backpressure/concurrency control, so we don’t flood downstream systems.
+
+
+===========================================================================================
+
+                    How did we improved performace of the servivce
+
+IMP:- Resilience4j is a fault tolerance library that provides multiple patterns like
+      Circuit Breaker, Rate Limiter, Retry, and Bulkhead.
+      Circuit Breaker is one of its modules.
+
+# 🚀 Reactive System Design — Complete Flow (Concurrency → Rate Limiting → Circuit Breaker → Retry)
+
+---
+
+# 🎯 SCENARIO
+
+```text
+You need to call 15,000 external APIs
+External API allows only 20 requests/sec
+Each API call takes ~100 ms
+```
+
+---
+
+# 🧱 STEP 1: NO CONTROL (Baseline – Problem)
+
+## ❌ Code
+
+```java
+Flux.fromIterable(urls)
+    .flatMap(url -> callApi(url))
+    .collectList()
+    .block();
+```
+
+---
+
+## 🔴 What Happens?
+
+* All 15,000 requests fire at once
+* No control on execution
+
+---
+
+## ❌ Problems
+
+* CPU spike 🚨
+* Memory spike 🚨
+* Too many concurrent requests 🚨
+* External API overload
+* **429 (Too Many Requests)**
+
+---
+
+## 👉 Need control → Introduce Concurrency Control
+
+---
+
+# 🧱 STEP 2: CONCURRENCY CONTROL
+
+## 🎯 Goal
+
+Limit how many requests run **in parallel**
+
+---
+
+## ✅ Code
+
+```java
+Flux.fromIterable(urls)
+    .flatMap(url -> callApi(url), 50) // max 50 parallel
+    .collectList()
+    .block();
+```
+
+---
+
+## 🧠 What Happens?
+
+* Only **50 requests at a time**
+* Others wait in queue
+
+---
+
+## ✅ Problems Solved
+
+✔ Prevents app crash
+✔ Controls CPU & memory
+✔ Avoids thread explosion
+
+---
+
+## ❌ New Problem
+
+### 🚨 Still can exceed API rate limit
+
+### Example Math:
+
+* Each request = 100 ms = 0.1 sec
+* 1 thread → 10 req/sec
+* 50 threads → **500 req/sec ❌**
+
+---
+
+## 👉 Issue
+
+External API allows only **20/sec**, but we send **500/sec**
+
+---
+
+## 👉 Need next control → Rate Limiting
+
+---
+
+# 🧱 STEP 3: RATE LIMITING
+
+## 🎯 Goal
+
+Limit **requests per second**
+
+---
+
+## ✅ Code (Resilience4j)
+
+```java
+RateLimiterConfig config = RateLimiterConfig.custom()
+    .limitForPeriod(20) // 20 requests
+    .limitRefreshPeriod(Duration.ofSeconds(1)) // per second
+    .timeoutDuration(Duration.ofMillis(500))
+    .build();
+
+RateLimiter rateLimiter = RateLimiter.of("apiLimiter", config);
+```
+
+---
+
+## Apply it:
+
+```java
+Flux.fromIterable(urls)
+    .flatMap(url ->
+        Mono.fromCallable(() -> callApi(url))
+            .transformDeferred(RateLimiterOperator.of(rateLimiter)),
+        50
+    )
+    .collectList()
+    .block();
+```
+
+---
+
+## 🧠 What Happens?
+
+* Even if 50 threads try → only **20/sec allowed**
+* Others WAIT
+
+---
+
+## ✅ Problems Solved
+
+✔ Prevents 429 errors
+✔ Respects API limits
+✔ Smooth traffic
+
+---
+
+## ❌ New Problems
+
+### 1️⃣ Increased latency
+
+* Requests wait → slower response
+
+---
+
+### 2️⃣ If API is DOWN
+
+* Still sending requests ❌
+* Waste of resources
+
+---
+
+## 👉 Need next control → Circuit Breaker
+
+---
+
+# 🧱 STEP 4: CIRCUIT BREAKER
+
+## 🎯 Goal
+
+Stop calling API when it is failing
+
+---
+
+## ✅ Code
+
+```java
+CircuitBreakerConfig cbConfig = CircuitBreakerConfig.custom()
+    .failureRateThreshold(50)
+    .slidingWindowSize(10)
+    .waitDurationInOpenState(Duration.ofSeconds(30))
+    .permittedNumberOfCallsInHalfOpenState(3)
+    .build();
+
+CircuitBreaker circuitBreaker = CircuitBreaker.of("apiCB", cbConfig);
+```
+
+---
+
+## Apply it:
+
+```java
+Flux.fromIterable(urls)
+    .flatMap(url ->
+        Mono.fromCallable(() -> callApi(url))
+            .transformDeferred(RateLimiterOperator.of(rateLimiter))
+            .transformDeferred(CircuitBreakerOperator.of(circuitBreaker)),
+        50
+    )
+    .collectList()
+    .block();
+```
+
+---
+
+## 🧠 What Happens?
+
+* Track last 10 calls
+* If ≥ 5 fail → OPEN state
+* Stop calls for 30 sec
+* Allow 3 test calls (HALF-OPEN)
+
+---
+
+## ✅ Problems Solved
+
+✔ Stops hitting failing API
+✔ Saves resources
+✔ Prevents cascading failures
+
+---
+
+## ❌ New Problems
+
+### 1️⃣ Temporary failures blocked
+
+* API may recover quickly
+* But we stop calls
+
+---
+
+### 2️⃣ Failed requests are lost
+
+* No retry ❌
+
+---
+
+## 👉 Need next control → Retry + Jitter
+
+---
+
+# 🧱 STEP 5: RETRY + JITTER
+
+## 🎯 Goal
+
+Retry failed requests safely
+
+---
+
+## ❌ Bad Retry
+
+```java
+.retry(3)
+```
+
+### Problem:
+
+* Immediate retries
+* Traffic spike
+* Retry storm ❌
+
+---
+
+## ✅ Good Retry (Backoff + Jitter)
+
+```java
+.retryWhen(
+    Retry.backoff(3, Duration.ofMillis(200))
+         .jitter(0.5)
+)
+```
+
+---
+
+## 🧠 What Happens?
+
+* Retry after delay
+* Each retry randomized
+* Avoids spikes
+
+---
+
+## ✅ Problems Solved
+
+✔ Handles temporary failures
+✔ Handles 429 errors
+✔ Smooth retry pattern
+
+---
+
+## ❌ Trade-off
+
+* Increased total processing time
+
+---
+
+# 🔥 FINAL PIPELINE
+
+```text
+1. Concurrency Control → limit parallel execution
+2. Rate Limiting → limit requests/sec
+3. Circuit Breaker → stop when failing
+4. Retry + Jitter → recover safely
+```
+
+---
+
+# ✅ FINAL CODE
+
+```java
+Flux.fromIterable(urls)
+    .flatMap(url ->
+        Mono.fromCallable(() -> callApi(url))
+            .transformDeferred(RateLimiterOperator.of(rateLimiter))
+            .transformDeferred(CircuitBreakerOperator.of(circuitBreaker))
+            .retryWhen(
+                Retry.backoff(3, Duration.ofMillis(200))
+                     .jitter(0.5)
+            ),
+        50
+    )
+    .collectList()
+    .block();
+```
+
+---
+
+# 🧠 FINAL INTERVIEW SUMMARY
+
+* Concurrency control protects your system from overload
+* Rate limiting protects downstream APIs
+* Circuit breaker avoids useless calls during failure
+* Retry + jitter handles temporary failures safely
+
+---
+
+# 🎯 ONE-LINE MASTER UNDERSTANDING
+
+> Concurrency limits parallel work,
+rate limiting controls speed,
+circuit breaker avoids cascading failures,
+and retry with jitter ensures safe recovery.
+
+---
+
+
+✅ 1. JVisualVM (MOST COMMON)
+Comes with JDK
+Easy to use
+
+👉 What you monitored:
+
+Heap usage
+Thread count
+GC activity
+
+
+
+
+===================================================================================================
+
+
+Exceptions faced in project:-
+
+🔥 1. HTTP / API Exceptions (Very Important for You)
+Examples:
+WebClientResponseException
+TimeoutException
+
+👉 Scenario:
+
+External decisioning service slow / down
+
+👉 Handling:
+
+Retry mechanism
+Timeout configuration
+Fallback logic
+
+🔥 2. JSON Parsing Exceptions
+Examples:
+JsonProcessingException
+
+👉 Scenario:
+
+Invalid API response
+
+👉 Handling:
+
+Validation before processing
+Logging + skip invalid records
+
+
+🔥 3. Database Exceptions
+Examples:
+SQLException
+Data integrity violations
+
+👉 Scenario:
+
+While loading into Snowflake
+
+
+OutOfMemoryError
+
+👉 Scenario:
+
+Large batch accumulation
+
+👉 Handling:
+
+Reduced batch size
+Immediate flushing
+Memory monitoring
+
+
+
+🔥 5. Concurrency Issues
+Examples:
+ConcurrentModificationException
+
+👉 Scenario:
+
+Multiple threads modifying shared collection
+
+👉 Handling:
+
+Used thread-safe collections
+
+🔥 6. Null Pointer Exception (But Say Smartly)
+
+👉 Scenario:
+
+Missing data from API
+
+👉 Handling:
+
+Proper null checks
+Optional usage
+
+🔥 6. Null Pointer Exception (But Say Smartly)
+
+👉 Scenario:
+
+Missing data from API
+
+👉 Handling:
+
+Proper null checks
+Optional usage
+
+
+
+7) 429 too many requests exception
+8) 401 not authorized
+
+
+==============================================================================================
+
+“In our project, we primarily used GitHub Actions for CI/CD. We had workflows
+configured to automatically build and deploy the application on code changes.
+
+The pipeline included steps like code build, running tests, and deployment to our Kubernetes environment.
+If any deployment failed, we analyzed the workflow logs, identified the issue, and fixed it accordingly.
+
+
+==============================================================================================
+
+“We used 42Crunch to identify and fix security vulnerabilities in our APIs,
+such as improper authentication, missing validations, and insecure configurations.
+
+We used Black Duck to scan third-party dependencies and detect known vulnerabilities (CVEs) in open-source libraries.

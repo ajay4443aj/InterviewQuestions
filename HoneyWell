@@ -1,0 +1,18 @@
+
+
+-intro
+-Immutable class code
+-Create custom Exception class
+-create singleton class
+-filter even integers in list
+-list vs set
+-retrive map elements
+-Bidirectional mapping
+-subquery vs joins which is best
+-in class there are 20 feilds among those many are optional then how do u design it
+-how do u write non-blocking code/  Async code
+-checked vs unchecked exception class usage during custom exception creation and why?
+-which java version u r using and why?
+-how do u persist data
+-how do u write transaction code
+

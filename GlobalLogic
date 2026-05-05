@@ -1,0 +1,220 @@
+intro
+
+proj based questions:
+- u mentioned 20% inc in performace . how did u calculate the stats?
+
+
+Java 8:
+- HashMap improvement in java 8.
+- map vs flatmap
+- streams
+- functional interfaces.. can we add 2 abstract methods ?
+
+
+JAVA:
+- Exceptions
+- RuntimeExceptions , what measures can be taken to make sure this RE wont get occured
+
+Sql:
+- 2nd highest salary
+- indexing in sql
+
+Collections:
+- Hashmap internal impl.
+- AL vs LL
+- Hashmap vs SynchronizedHM vs ConcurrentHM
+- if 2 threads insert and 2 threads retrive data from same SynchronizedHM . will it work?
+
+
+SpringBoot and MS:
+- POST vs PUT
+- PUT vs PATCH
+- How do u handle txn's in SB
+- JWT token flowing frm one service to another service, in b/w if it expires?
+- Circuitbreaker
+- Api versioning
+- If a API usually takes 2min of time but if it suddenlt taking too long then how do u resolve or find the root cause?
+- can we interchange @service and @Controller annotations frm top of classes?
+
+
+
+
+
+==============================================================================================================
+
+
+ROUND - 2
+
+- intro
+- About threads
+    - ThreadLocal
+    - parallelm vs concurrency
+
+
+Aspect	Concurrency	Parallelism
+Meaning	Managing multiple tasks at once	Executing multiple tasks at the same time
+Hardware need	Can happen on single-core (via context switching)	Requires multi-core/multi-processor
+Focus	Structure, scheduling, responsiveness	Speed, throughput
+Analogy	One chef juggling many dishes	Multiple chefs cooking simultaneously
+
+- AL VS LL
+- what is Tree
+
+- Indexing
+- Deisadvantages of Normalization
+- left join
+- scenario question on indexing
+
+
+
+- what security issue u fixed
+
+-Idempotency statuses
+
+- how dowe connect to db from spring
+
+- @profiles
+
+- circuit breaker pattern
+
+- N+1 problem
+
+- 2 coding questions
+       - rotate array by 2 units left
+       - if a person can jump 1 or 2 steps at a time then how many possible combinations can be made to reach N steps.. eg: N=4  o/p = 5
+
+- how do MS communicate
+
+- functional interface
+
+- Concurrency is about managing multiple tasks at the same time by overlapping their execution, while parallelism is about executing multiple tasks simultaneously using multiple CPU cores.
+
+-“Stored procedure performance can be improved by using proper indexing, removing unnecessary joins, selecting only required columns, and leveraging materialized views for frequently used logic. Additionally, using set-based operations instead of loops or cursors, filtering data early, analyzing execution plans, and applying partitioning or clustering significantly improve performance. In systems like Snowflake, bulk operations and avoiding row-by-row processing are key for optimal performance.”
+
+
+- Black Duck is a tool that scans your project dependencies to detect security vulnerabilities, license risks, and outdated libraries.
+
+In short:
+
+It scans third-party libraries (not your code)
+
+Flags:
+
+Security vulnerabilities (CVEs)
+
+License violations
+
+Deprecated / unsupported versions
+
+
+
+- What are Black Duck issues? (Simple definition)
+
+Black Duck is a tool that scans your project dependencies to detect security vulnerabilities, license risks, and outdated/depricated libraries.
+
+In short:
+
+It scans third-party libraries (not your code)
+
+Flags:
+
+Security vulnerabilities (CVEs)
+
+License violations
+
+Deprecated / unsupported versions
+
+
+
+“Most of the Black Duck issues we faced were due to outdated or vulnerable third-party libraries. I resolved them by upgrading Spring Boot and other related dependencies to secure versions. In some cases, I updated transitive dependencies as well. After the changes, I verified compatibility and ran tests to ensure everything was working correctly.”
+
+
+
+- “API injection occurs when malicious input is sent to an API to manipulate backend queries or logic due to insufficient input validation. It can lead to data leaks or unauthorized actions. This is usually prevented by validating inputs, using parameterized queries, and enforcing strict API schemas.”
+
+    - Example 1: Login Bypass  
+    ❌ Vulnerable code
+    String query = "SELECT * FROM users WHERE username='" + u + "' AND password='" + p + "'";
+    🔥 Attacker input
+    username: admin
+    password: ' OR '1'='1
+
+
+- What is the N+1 Problem?
+
+The N+1 problem occurs when an application executes one query to fetch a list of parent records, and then executes an additional query for each record to fetch related data.
+
+In simple words:
+➡ 1 query for main data
+➡ N extra queries for related data
+➡ Results in performance issues
+
+How to FIX the N+1 Problem
+✅ 1️⃣ Fetch Join (Best Solution)
+@Query("SELECT d FROM Department d JOIN FETCH d.employees")
+List<Department> findAllWithEmployees();
+
+
+➡ Loads everything in one query
+
+✅ 2️⃣ EntityGraph
+@EntityGraph(attributePaths = "employees")
+List<Department> findAll();
+
+✅ 3️⃣ Batch Fetching
+hibernate.default_batch_fetch_size=20
+
+1️⃣ Why N+1 happens (quick recap)
+
+By default, JPA loads relationships lazily.
+
+Example:
+
+List<Order> orders = orderRepo.findAll();
+
+
+SQL:
+
+SELECT * FROM orders;          -- 1 query
+SELECT * FROM items WHERE order_id = 1;
+SELECT * FROM items WHERE order_id = 2;
+SELECT * FROM items WHERE order_id = 3;
+...
+
+
+With EntityGraph
+@EntityGraph(attributePaths = {"items"})
+List<Order> findAll();
+
+
+JPA internally generates SQL like:
+
+SELECT o.*, i.*
+FROM orders o
+LEFT JOIN items i ON o.id = i.order_id;
+
+
+3️⃣ How batch fetching works
+Add batch size
+@OneToMany(fetch = FetchType.LAZY)
+@BatchSize(size = 10)
+private List<Item> items;
+
+Now JPA/Hibernate does this:
+SELECT * FROM orders;     -- 1
+
+SELECT * FROM items
+WHERE order_id IN (1,2,3,4,5,6,7,8,9,10);
+
+SELECT * FROM items
+WHERE order_id IN (11,12,13,14,15,16,17,18,19,20);
+
+
+
+
+
+
+- 1️⃣ What is Lazy and Eager Loading?
+Type	Meaning
+Lazy	Related entities are loaded on-demand (when accessed). Default for @OneToMany, @ManyToMany).
+Eager	Related entities are loaded immediately with parent entity (@OneToOne, @ManyToOne often default to EAGER).

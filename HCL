@@ -1,0 +1,44 @@
+intro
+
+- solid principles
+- Design patterns (builder pattern, factory pattern)
+
+
+- Hashset vs Hashtable
+- AL vs LL
+- Problem based on LL
+- how linked list works internally
+
+
+
+- Multithreading? Ways to create threads. What are the methods in ExecutorService
+- yeild and join methods
+- wait method
+
+
+- What is ExceptionHandling
+- How do we create custom exception class
+- hirarchy
+- checked and unchecked exceptions, how do we handle them.
+- which exp occurs at what time
+- can we use try-catch block in stored procedures..
+
+
+
+- Metaspace in JVM
+- classloader sybsystem types
+
+
+
+- streams code to find second most repeated element in a string
+
+
+- @CONDITIOANL annotation
+
+- JWT 
+
+
+- having clause
+- LIKE method
+
+

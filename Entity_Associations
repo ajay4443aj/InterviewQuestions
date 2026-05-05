@@ -1,0 +1,625 @@
+==============================
+JPA ONE-TO-ONE MAPPING NOTES
+Applicant ↔ Resume
+==============================
+
+1) PROBLEM CONTEXT
+------------------
+Entities:
+- Applicant: id, name, email
+- Resume: id, content
+
+Business Rules:
+- One Applicant has exactly one Resume
+- Resume cannot exist without Applicant
+- Resume API creates resume only if applicant exists
+- Applicant API creates applicant + resume together
+
+Relationship Type: ONE-TO-ONE
+
+
+2) THINK DATABASE FIRST (MOST IMPORTANT)
+----------------------------------------
+Question:
+Which table should store the foreign key?
+
+Answer:
+Resume depends on Applicant and cannot exist independently
+
+Decision:
+Foreign key should be in RESUME table
+
+=> resume.applicant_id
+
+
+3) OWNERSHIP RULE (GOLDEN RULE)
+-------------------------------
+Owning side = entity that contains the foreign key
+
+So:
+- Resume = Owning side
+- Applicant = Inverse side
+
+
+4) BASIC ENTITIES (NO RELATIONSHIP)
+----------------------------------
+@Entity
+class Applicant {
+    @Id @GeneratedValue
+    Long id;
+    String name;
+    String email;
+}
+
+@Entity
+class Resume {
+    @Id @GeneratedValue
+    Long id;
+    String content;
+}
+
+
+5) UNIDIRECTIONAL ONE-TO-ONE (SIMPLE & SAFE)
+--------------------------------------------
+Resume knows Applicant
+Applicant does NOT know Resume
+
+@Entity
+class Resume {
+
+    @OneToOne
+    @JoinColumn(name = "applicant_id", nullable = false)
+    private Applicant applicant;
+}
+
+Why:
+- @OneToOne → relationship type
+- @JoinColumn → foreign key
+- applicant_id stored in resume table
+
+
+6) RESUME API LOGIC
+-------------------
+POST /api/{applicantId}/resume
+
+Logic:
+- Check applicant exists
+- If not → throw error
+- If yes → create resume
+
+Applicant applicant = applicantRepo.findById(applicantId)
+    .orElseThrow(() -> new RuntimeException("Applicant not found"));
+
+Resume resume = new Resume();
+resume.setContent(content);
+resume.setApplicant(applicant);
+resumeRepo.save(resume);
+
+
+7) BIDIRECTIONAL ONE-TO-ONE (WHEN BOTH SIDES NEED ACCESS)
+---------------------------------------------------------
+Rules:
+- Only ONE owning side
+- Owning side uses @JoinColumn
+- Inverse side uses mappedBy
+
+
+8) BIDIRECTIONAL MAPPING (CORRECT WAY)
+-------------------------------------
+
+Owning Side → Resume
+@Entity
+class Resume {
+
+    @OneToOne
+    @JoinColumn(name = "applicant_id")
+    private Applicant applicant;
+}
+
+Inverse Side → Applicant
+@Entity
+class Applicant {
+
+    @OneToOne(mappedBy = "applicant")
+    private Resume resume;
+}
+
+IMPORTANT:
+- mappedBy refers to FIELD NAME in owning entity
+- mappedBy = "applicant" (not class name, not column name)
+
+
+9) WHAT NOT TO DO
+----------------
+❌ Do NOT use @JoinColumn on both sides
+❌ That creates TWO foreign keys
+❌ Leads to broken schema and bugs
+
+
+10) CREATING APPLICANT + RESUME TOGETHER
+----------------------------------------
+Problem without cascade:
+- Multiple save calls
+- Risk of partial failure
+
+
+11) CASCADE (WHY & WHEN)
+-----------------------
+Cascade means:
+Operations on parent apply to child automatically
+
+Use case:
+- Save Applicant → save Resume
+- Delete Applicant → delete Resume
+
+
+12) ENABLE CASCADE
+-----------------
+@Entity
+class Applicant {
+
+    @OneToOne(mappedBy = "applicant", cascade = CascadeType.ALL)
+    private Resume resume;
+}
+
+Service:
+Applicant applicant = new Applicant();
+Resume resume = new Resume();
+
+resume.setApplicant(applicant);
+applicant.setResume(resume);
+
+applicantRepo.save(applicant); // Resume auto saved
+
+
+13) CIRCULAR JSON PROBLEM
+------------------------
+Applicant → Resume → Applicant → Resume → ...
+
+Causes infinite recursion in API response
+
+
+14) FIX CIRCULAR JSON
+--------------------
+Use @JsonIgnore on inverse side
+
+@OneToOne(mappedBy = "applicant", cascade = CascadeType.ALL)
+@JsonIgnore
+private Resume resume;
+
+
+15) FINAL CHEAT SHEET
+--------------------
+- Foreign key decides ownership
+- Owning side uses @JoinColumn
+- Inverse side uses mappedBy
+- mappedBy = variable name on owning side
+- Only ONE @JoinColumn allowed
+- Child entity usually owns
+- Use cascade for parent → child operations
+- Use @JsonIgnore to avoid infinite JSON loops
+
+
+INTERVIEW ONE-LINER:
+-------------------
+In a one-to-one JPA relationship, the owning side is the entity that holds the foreign key and uses @JoinColumn, while the inverse side uses mappedBy. Cascading is used when child entities should automatically persist or delete along with the parent.
+=============================================================================================================
+
+
+
+====================================================
+JPA ONE-TO-MANY / MANY-TO-ONE MAPPING NOTES
+Applicant ↔ Application
+====================================================
+
+1) PROBLEM CONTEXT
+------------------
+Entities:
+- Applicant: id, name
+- Application: id, status, position
+
+Business Rules:
+- One Applicant can have MANY Applications
+- One Application belongs to ONLY ONE Applicant
+- Application cannot exist without Applicant
+
+Relationship Type:
+Applicant 1 ---- * Application
+
+
+2) THINK DATABASE FIRST (MOST IMPORTANT)
+----------------------------------------
+Question:
+Which table should store the foreign key?
+
+Answer:
+Application depends on Applicant
+
+Decision:
+Foreign key goes in APPLICATION table
+
+=> application.applicant_id
+
+
+3) OWNERSHIP RULE (GOLDEN RULE)
+-------------------------------
+Owning side = entity that contains the foreign key
+
+So:
+- Application = Owning side
+- Applicant = Inverse side
+
+
+4) BASIC ENTITIES (NO RELATIONSHIP)
+----------------------------------
+@Entity
+class Applicant {
+    @Id @GeneratedValue
+    Long id;
+    String name;
+}
+
+@Entity
+class Application {
+    @Id @GeneratedValue
+    Long id;
+    String status;
+    String position;
+}
+
+
+5) ADD MANY-TO-ONE (OWNING SIDE FIRST)
+-------------------------------------
+Application (Owning side)
+
+@Entity
+class Application {
+
+    @ManyToOne
+    @JoinColumn(name = "applicant_id", nullable = false)
+    private Applicant applicant;
+}
+
+Why:
+- @ManyToOne → many applications belong to one applicant
+- @JoinColumn → FK stored here
+- applicant_id column created in application table
+
+
+6) MAKE IT BIDIRECTIONAL (OPTIONAL BUT COMMON)
+----------------------------------------------
+Applicant (Inverse side)
+
+@Entity
+class Applicant {
+
+    @OneToMany(mappedBy = "applicant")
+    private List<Application> applications = new ArrayList<>();
+}
+
+IMPORTANT:
+- mappedBy = "applicant"
+- refers to FIELD NAME in Application entity
+
+
+7) WHAT NOT TO DO
+----------------
+❌ Do NOT use @JoinColumn on Applicant side
+❌ That would make Applicant an owner (wrong)
+❌ Only ONE owning side allowed
+
+
+8) CASCADE (WHY & WHEN)
+----------------------
+Cascade means:
+Operations on parent apply to children automatically
+
+Common business decision:
+- Save Applicant → save Applications
+- Delete Applicant → delete Applications
+
+
+9) ENABLE CASCADE (ON PARENT SIDE)
+---------------------------------
+@Entity
+class Applicant {
+
+    @OneToMany(mappedBy = "applicant", cascade = CascadeType.ALL)
+    private List<Application> applications;
+}
+
+
+10) SET BOTH SIDES (VERY IMPORTANT)
+----------------------------------
+Applicant applicant = new Applicant();
+
+Application app1 = new Application();
+Application app2 = new Application();
+
+app1.setApplicant(applicant);
+app2.setApplicant(applicant);
+
+applicant.getApplications().add(app1);
+applicant.getApplications().add(app2);
+
+applicantRepo.save(applicant); // apps auto saved
+
+NOTE:
+- Owning side controls DB (ManyToOne)
+- Inverse side controls in-memory relationship
+
+
+11) COMMON MISTAKE
+-----------------
+❌ Only doing:
+applicant.getApplications().add(app);
+
+Without:
+app.setApplicant(applicant);
+
+Result:
+- applicant_id = NULL
+- DB constraint error
+
+
+12) JSON CIRCULAR DEPENDENCY PROBLEM
+-----------------------------------
+Applicant → Applications → Applicant → Applications → ...
+
+Infinite recursion during JSON serialization
+
+
+13) FIX JSON LOOP (BEST PRACTICE)
+--------------------------------
+Add @JsonIgnore on back-reference (owning side)
+
+@Entity
+class Application {
+
+    @ManyToOne
+    @JoinColumn(name = "applicant_id")
+    @JsonIgnore
+    private Applicant applicant;
+}
+
+
+14) FINAL CHEAT SHEET
+--------------------
+- One Applicant → Many Applications
+- Foreign key in Application table
+- Application = owning side
+- Applicant = inverse side
+- Owning side uses @ManyToOne + @JoinColumn
+- Inverse side uses @OneToMany(mappedBy)
+- Cascade from Applicant to Applications
+- Always set BOTH sides in code
+- Use @JsonIgnore to avoid infinite JSON loops
+
+
+INTERVIEW ONE-LINER:
+-------------------
+In a one-to-many JPA relationship, the many side is the owning side because it holds the foreign key, while the one side uses mappedBy. Cascading is applied on the parent entity, and JsonIgnore is used to prevent circular JSON serialization.
+==============================================================================================================
+
+
+====================================================
+JPA MANY-TO-MANY MAPPING NOTES
+Applicant ↔ Job
+====================================================
+
+1) PROBLEM CONTEXT
+------------------
+Entities:
+- Applicant: id, name, email
+- Job: id, title, description
+
+Business Rules:
+- One Applicant can apply to MANY Jobs
+- One Job can have MANY Applicants
+- Applicant and Job can exist independently
+
+Relationship Type:
+Applicant * ---- * Job
+
+
+2) THINK DATABASE FIRST (MOST IMPORTANT)
+----------------------------------------
+Question:
+How does RDBMS store many-to-many?
+
+Answer:
+Relational DB does NOT support many-to-many directly
+
+Solution:
+Create a JOIN TABLE
+
+Tables:
+- applicant
+- job
+- applicant_job (join table)
+
+Join table columns:
+- applicant_id (FK → applicant.id)
+- job_id (FK → job.id)
+
+
+3) OWNERSHIP RULE (GOLDEN RULE)
+-------------------------------
+Owning side = entity that defines JOIN TABLE
+
+Question:
+Who controls relationship (who applies to whom)?
+
+Decision:
+Applicant applies for Job
+
+So:
+- Applicant = Owning side
+- Job = Inverse side
+
+
+4) BASIC ENTITIES (NO RELATIONSHIP)
+----------------------------------
+@Entity
+class Applicant {
+    @Id @GeneratedValue
+    Long id;
+    String name;
+    String email;
+}
+
+@Entity
+class Job {
+    @Id @GeneratedValue
+    Long id;
+    String title;
+    String description;
+}
+
+
+5) ADD MANY-TO-MANY (OWNING SIDE FIRST)
+--------------------------------------
+Applicant (Owning side)
+
+@Entity
+class Applicant {
+
+    @ManyToMany
+    @JoinTable(
+        name = "applicant_job",
+        joinColumns = @JoinColumn(name = "applicant_id"),
+        inverseJoinColumns = @JoinColumn(name = "job_id")
+    )
+    private List<Job> jobs = new ArrayList<>();
+}
+
+Why:
+- @ManyToMany → many applicants ↔ many jobs
+- @JoinTable → creates join table
+- joinColumns → FK of owning entity
+- inverseJoinColumns → FK of other entity
+
+
+6) MAKE IT BIDIRECTIONAL (OPTIONAL BUT COMMON)
+----------------------------------------------
+Job (Inverse side)
+
+@Entity
+class Job {
+
+    @ManyToMany(mappedBy = "jobs")
+    private List<Applicant> applicants = new ArrayList<>();
+}
+
+IMPORTANT:
+- mappedBy = "jobs"
+- refers to FIELD NAME in Applicant entity
+
+
+7) WHAT NOT TO DO
+----------------
+❌ Do NOT use @JoinTable on BOTH sides
+❌ That creates TWO join tables
+❌ Only ONE owning side allowed
+
+
+8) CASCADE (WHY & WHEN)
+----------------------
+Cascade means:
+Operations on parent affect related entities
+
+In Many-to-Many:
+- Applicant and Job exist independently
+
+❌ Avoid CascadeType.REMOVE
+(because deleting applicant should NOT delete job)
+
+✅ Recommended cascade:
+- PERSIST
+- MERGE
+
+
+9) ENABLE SAFE CASCADE (OPTIONAL)
+--------------------------------
+@Entity
+class Applicant {
+
+    @ManyToMany(
+        cascade = {CascadeType.PERSIST, CascadeType.MERGE}
+    )
+    @JoinTable(
+        name = "applicant_job",
+        joinColumns = @JoinColumn(name = "applicant_id"),
+        inverseJoinColumns = @JoinColumn(name = "job_id")
+    )
+    private List<Job> jobs;
+}
+
+
+10) SET BOTH SIDES (VERY IMPORTANT)
+----------------------------------
+Applicant applicant = new Applicant();
+Job job1 = new Job();
+Job job2 = new Job();
+
+applicant.getJobs().add(job1);
+applicant.getJobs().add(job2);
+
+job1.getApplicants().add(applicant);
+job2.getApplicants().add(applicant);
+
+applicantRepo.save(applicant);
+
+NOTE:
+- Owning side controls DB (Applicant)
+- Inverse side keeps object graph consistent
+
+
+11) COMMON MISTAKES
+------------------
+❌ Not updating inverse side
+❌ Using CascadeType.REMOVE
+❌ Using @JoinTable on both sides
+❌ Forgetting mappedBy field name accuracy
+
+
+12) JSON CIRCULAR DEPENDENCY PROBLEM
+-----------------------------------
+Applicant → Jobs → Applicants → Jobs → ...
+
+Infinite recursion during JSON serialization
+
+
+13) FIX JSON LOOP (BEST PRACTICE)
+--------------------------------
+Add @JsonIgnore on inverse side
+
+@Entity
+class Job {
+
+    @ManyToMany(mappedBy = "jobs")
+    @JsonIgnore
+    private List<Applicant> applicants;
+}
+
+
+14) FINAL CHEAT SHEET
+--------------------
+- Many Applicants ↔ Many Jobs
+- Join table is mandatory
+- Applicant = owning side
+- Job = inverse side
+- Owning side defines @JoinTable
+- Inverse side uses mappedBy
+- Avoid CascadeType.REMOVE
+- Always sync BOTH sides
+- Use @JsonIgnore to prevent recursion
+
+
+INTERVIEW ONE-LINER:
+-------------------
+In a many-to-many JPA relationship, a join table is required. Only one entity is the owning side and defines the JoinTable, while the other uses mappedBy. Cascading must be used carefully, and JsonIgnore is applied to avoid circular JSON serialization.
+=============================================================================================================
+
+
+

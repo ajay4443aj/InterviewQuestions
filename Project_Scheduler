@@ -1,0 +1,646 @@
+
+❓ Why ThreadLocal?
+
+👉 Because it lets us store request-specific data once and access it anywhere without passing it through every method.
+
+❓ What’s the risk?
+
+👉 When work moves to another thread (async), that stored data is not available unless we pass it manually. 
+
+
+
+Application StartUP:-
+
+▶ Run application
+│
+├─ Spring scans classes
+├─ Finds TenantContextFilterConfig
+├─ Creates filter bean
+├─ Registers filter
+├─ Server starts
+│
+└─ Waiting for requests...
+
+
+
+
+Runtime API call:-
+
+POST /scheduler/sync
+│
+├─ TenantContextFilter.doFilter()
+│     ├─ read Authorization header
+│     ├─ decode JWT
+│     ├─ extract realm
+│     └─ TenantContext.setCurrentTenantDetail()
+│
+├─ Controller method executes
+│     └─ TenantContext.getCurrentTenantIdOrDefault()
+│
+└─ Response sent
+
+
+
+Why u got immidiate response when u hit POST call  ?
+
+Because the service method is annotated with @Async, Spring executes it in a separate
+thread using an executor, allowing the controller thread to return the HTTP response
+immediately without waiting for the background job to complete.
+
+
+responseBody = webClient.get() 
+               .uri(serviceApiUrl) 
+               .retrieve() 
+               .bodyToMono(String.class) 
+               .retryWhen( 
+                            Retry.backoff(webClientMaxRetryCount, Duration.ofMillis(RETRY_DELAY_MS)) 
+                                       .filter(throwable -> throwable instanceof WebClientResponseException && !((WebClientResponseException) throwable).getStatusCode().is2xxSuccessful() ) ) 
+                .block();
+
+The WebClient builds a non-blocking HTTP request, but calling .block() forces it to
+ behave synchronously. The async executor thread waits for the external API response,
+ retries on failure, and resumes execution once the response is received.
+
+
+
+🧠 One-line definition (INTERVIEW GOLD)
+
+Circuit Breaker prevents cascading failures by stopping calls to a failing downstream service and allowing recovery after a cool-down period.
+
+
+STEP 1️⃣ Add dependency (Resilience4j)
+<dependency>
+    <groupId>io.github.resilience4j</groupId>
+    <artifactId>resilience4j-spring-boot3</artifactId>
+</dependency>
+
+STEP 2️⃣ Configuration (you already have part of it)
+resilience4j:
+  circuitbreaker:
+    instances:
+      commonService:
+        slidingWindowSize: 10
+        failureRateThreshold: 50
+        waitDurationInOpenState: 30s
+        permittedNumberOfCallsInHalfOpenState: 3
+
+
+Meaning (plain English):
+
+Watch last 10 calls
+
+If ≥ 5 fail → OPEN
+
+Wait 30 seconds
+
+Then allow 3 test calls
+
+STEP 3️⃣ Apply Circuit Breaker to WebClient call
+Modify fetchApiResponse
+@CircuitBreaker(
+    name = "commonService",
+    fallbackMethod = "fallbackResponse"
+)
+public JsonNode fetchApiResponse(String orgId, String apiUrl, String tenantId) {
+    ...
+}
+
+STEP 4️⃣ Add fallback method
+public JsonNode fallbackResponse(
+        String orgId,
+        String apiUrl,
+        String tenantId,
+        Throwable ex) {
+
+    log.error("Circuit OPEN for URL {}. Returning fallback", apiUrl);
+
+    return null; // or cached response or empty JSON
+}
+
+
+Semaphore controls WHAT
+
+“How many API calls can hit downstream at once?”
+
+
+3️⃣ “Can the external API handle 10 calls at a time?”
+
+🔥 THIS is the million-dollar question
+
+The honest answer:
+
+You NEVER assume — you PROTECT yourself
+
+That’s why we use:
+
+Semaphore
+Thread pools
+Timeouts
+Circuit breakers
+
+You design for worst case, not best case
+
+
+==============================================================================================================
+
+EXECUTION FLOW:- 
+
+0️⃣ Application startup (IMPORTANT)
+
+When you click Run:
+
+Spring does this:
+
+Creates all beans
+
+Creates thread pools
+
+Registers filters
+
+NO business logic runs yet
+
+These are created NOW:
+
+locationAsyncExecutor → ThreadPoolTaskExecutor
+
+locationExecutor → newFixedThreadPool(50)
+
+TenantContextFilter (via config inheritance)
+
+🚫 No API calls
+🚫 No scheduler logic
+🚫 No async execution
+
+1️⃣ Client hits POST /scheduler/sync
+What happens first?
+
+👉 Tomcat creates ONE request thread
+
+Example:
+
+http-nio-8080-exec-1
+
+
+This thread will:
+
+Execute filters
+
+Execute controller
+
+Return HTTP response
+
+2️⃣ Filters execute BEFORE controller
+
+Your inherited config:
+
+@Configuration
+public class TenantContextFilterConfig
+        extends com.by.ca.platform.util.multi_tenancy.tenant_context.TenantContextFilterConfig {
+}
+
+What this means:
+
+Spring auto-registers TenantContextFilter
+
+Filter runs for every HTTP request
+
+Filter logic (simplified):
+
+Read JWT from Authorization header
+
+Extract realm → exec-analytics-dev
+
+Call:
+
+TenantContext.setCurrentTenantDetail("exec-analytics-dev");
+
+
+👉 Stored in ThreadLocal of request thread
+
+3️⃣ Controller executes (same request thread)
+@PostMapping("/scheduler/sync")
+public ResponseEntity<String> syncData() {
+
+    String tenantId = TenantContext.getCurrentTenantIdOrDefault();
+
+    locationProcessingService.triggerAsyncJob(tenantId);
+
+    return ResponseEntity.ok("location-processing-service triggered successfully");
+}
+
+Thread executing this:
+http-nio-8080-exec-1
+
+Key points:
+
+tenantId comes from ThreadLocal
+
+triggerAsyncJob() is annotated with @Async
+
+4️⃣ @Async boundary (CRITICAL)
+@Async("locationAsyncExecutor")
+public void triggerAsyncJob(String tenantId)
+
+What happens HERE:
+
+Spring does NOT execute method body
+
+Instead:
+
+Wraps method call as a task
+
+Submits task to locationAsyncExecutor
+
+locationAsyncExecutor config:
+corePoolSize = 5
+maxPoolSize  = 20
+queueSize    = 100
+
+Thread creation:
+
+If no async threads exist yet → Spring creates:
+
+location-async-1
+
+5️⃣ Controller RETURNS immediately
+
+The controller thread:
+
+http-nio-8080-exec-1
+
+
+Returns HTTP 200
+
+Response sent to client
+
+Filter finally resets ThreadLocal
+
+Thread goes back to pool
+
+🔥 This is why response is immediate.
+
+6️⃣ Async thread starts executing job
+
+Now this runs on:
+
+location-async-1
+
+try {
+    TenantContext.setCurrentTenantDetail(tenantId);
+    fetchAndStoreAllMasterData();
+} finally {
+    TenantContext.resetCurrentTenantDetail();
+}
+
+IMPORTANT
+
+ThreadLocal does NOT propagate automatically.
+
+You manually set tenant again — correct design.
+
+7️⃣ fetchAndStoreAllMasterData() — SINGLE THREAD ONLY
+
+Still running on:
+
+location-async-1
+
+List<String> orgIds = fetchAllOrganizationList(tenantId);
+
+External API call happens here
+
+Thread makes HTTP call
+
+Thread BLOCKS waiting for response
+
+❗ This thread is wasted while waiting
+
+But async pool has 4 more threads available
+
+8️⃣ Org loop (still same thread)
+orgIds.forEach(orgId ->
+    processOrg(orgId, tenantId, allMasterLocations, executorService)
+);
+
+IMPORTANT
+
+This is:
+❌ NOT parallel
+❌ NOT async
+
+Only:
+
+location-async-1
+
+
+Processes:
+
+org1 → fully
+
+org2 → fully
+
+org3 → fully
+
+One by one.
+
+9️⃣ processOrg() — still same thread
+
+Still:
+
+location-async-1
+
+
+Calls sequentially:
+
+fetchLocationKeys (API → blocks)
+
+fetchFulfillmentTypes (API → blocks)
+
+fetchFulfillmentServices (API → blocks)
+
+buildUniqueUrls
+
+❗ If ANY API hangs:
+
+This async thread is blocked
+
+No progress for this job
+
+🔥 NOW the REAL parallelism begins
+🔟 fetchMasterLocationsConcurrently()
+
+This is where threads explode 👇
+
+CompletableFuture.runAsync(..., executorService)
+
+executorService:
+Executors.newFixedThreadPool(50)
+
+Threads created (lazily):
+pool-1-thread-1
+pool-1-thread-2
+...
+pool-1-thread-50
+
+1️⃣1️⃣ URL tasks execution
+
+For each URL:
+
+One task submitted
+
+Task runs on ONE of the 50 threads
+
+Semaphore effect:
+Semaphore semaphore = new Semaphore(3);
+
+
+Meaning:
+
+Only 3 threads per org can call API
+
+Remaining threads WAIT (blocked)
+
+1️⃣2️⃣ What if API blocks here?
+
+Example:
+
+pool-1-thread-7 blocks on API
+pool-1-thread-8 blocks
+pool-1-thread-9 blocks
+
+
+Remaining threads:
+
+Still free
+
+Can serve OTHER orgs
+
+But semaphore ensures:
+❌ Not more than 3 calls per org
+
+1️⃣3️⃣ Completion waiting
+CompletableFuture.allOf(...).join();
+
+
+Thread:
+
+location-async-1
+
+
+Blocks here until:
+
+ALL URL tasks finish
+
+1️⃣4️⃣ Back to org loop
+
+Next org processed
+
+Same pattern repeats
+
+1️⃣5️⃣ Bulk load to Snowflake
+
+Still:
+
+location-async-1
+
+snowflakeBulkLoader.bulkLoad(allMasterLocations);
+
+
+Blocking DB I/O
+
+Thread waits until completion
+
+🧠 FINAL EXECUTION SUMMARY
+Step	Thread
+Filter	http-nio-*
+Controller	http-nio-*
+Async job start	location-async-1
+Org processing	location-async-1
+URL calls	pool-1-thread-*
+Bulk load	location-async-1
+🚨 BIGGEST BOTTLENECKS (why you felt uneasy)
+
+Org-level processing is single-threaded
+
+Async thread is blocked on APIs
+
+Thread pool size tuned manually
+
+Hard to reason about failures
+
+
+==============================================================================================================
+
+🟢 WHY virtual threads fix this (preview)
+
+No blocking cost
+Org-level parallelism becomes safe
+No thread starvation
+Cleaner mental model
+
+
+
+
+Our scheduler implementation using VIRTUAL Threads:-
+
+0️⃣ Goal (what we are fixing)
+
+Your original problems:
+
+    OS threads getting blocked due to .block()
+    Semaphore limiting concurrency per org, but OS threads starving globally
+    Poor utilization of CPU during I/O waits
+    Hard-to-reason execution flow
+
+Virtual threads solve:
+
+    OS thread starvation
+    Idle CPU during blocking I/O
+    Scalability with massive I/O
+
+
+1️⃣ High-level architecture
+POST API
+ └── Controller (Tomcat thread)
+     └── @Async → Virtual thread
+         └── For each ORG → Virtual thread
+             └── For each URL → Virtual thread
+                 └── Semaphore (per org, max 3)
+                     └── WebClient.block()  ← SAFE now
+                         └── External API
+                 └── Map response
+         └── Bulk insert to Snowflake
+
+yml file:-
+
+spring:
+  threads:
+    virtual:
+      enabled: true
+
+
+3️⃣ Async Executor (Virtual Threads)
+@Configuration
+@EnableAsync
+public class VirtualThreadConfig {
+
+    @Bean
+    public Executor taskExecutor() {
+        return Executors.newVirtualThreadPerTaskExecutor();
+    }
+}
+
+
+5️⃣ Async Entry Point (Virtual Thread)
+@Service
+@RequiredArgsConstructor
+public class LocationProcessingServiceImpl
+        implements LocationProcessingService {
+
+    @Override
+    @Async
+    public void triggerAsyncJob(String tenantId) {
+
+        try {
+            TenantContext.setCurrentTenantDetail(tenantId);
+
+            processAllOrgs(tenantId);
+
+        } finally {
+            TenantContext.resetCurrentTenantDetail();
+        }
+    }
+}
+
+
+
+6️⃣ Org-level Parallelism
+
+private void processAllOrgs(String tenantId) {
+
+    List<String> orgIds = fetchOrgIds();
+
+    try (ExecutorService orgExecutor =
+             Executors.newVirtualThreadPerTaskExecutor()) {
+
+        List<Future<?>> futures = orgIds.stream()
+            .map(orgId ->
+                orgExecutor.submit(() ->
+                    processOrg(orgId, tenantId)))
+            .toList();
+
+        futures.forEach(Future::join);
+    }
+}
+
+
+7️⃣ Org Processing
+
+private void processOrg(String orgId, String tenantId) {
+
+    Set<String> uniqueUrls = buildUniqueUrls(orgId);
+
+    Semaphore semaphore = new Semaphore(3); // PER ORG
+
+    List<MasterLocation> locations =
+        fetchMasterLocationsConcurrently(
+            orgId, tenantId, uniqueUrls, semaphore);
+
+    bulkInsertIntoSnowflake(locations);
+}
+
+
+
+8️⃣ URL-level Parallelism with Semaphore
+
+private List<MasterLocation> fetchMasterLocationsConcurrently(
+        String orgId,
+        String tenantId,
+        Set<String> urls,
+        Semaphore semaphore) {
+
+    List<MasterLocation> results =
+            Collections.synchronizedList(new ArrayList<>());
+
+    try (ExecutorService urlExecutor =
+             Executors.newVirtualThreadPerTaskExecutor()) {
+
+        List<Future<?>> futures = urls.stream()
+            .map(url ->
+                urlExecutor.submit(() -> {
+
+                    semaphore.acquire();   // max 3 per org
+                    try {
+                        TenantContext.setCurrentTenantDetail(tenantId);
+
+                        JsonNode response =
+                            webClient.fetchApiResponse(orgId, url, tenantId);
+
+                        if (response != null) {
+                            results.add(map(response));
+                        }
+
+                    } finally {
+                        semaphore.release();
+                        TenantContext.resetCurrentTenantDetail();
+                    }
+                }))
+            .toList();
+
+        futures.forEach(Future::join);
+    }
+
+    return results;
+}
+
+
+
+
+🔥 Final Performance Characteristics
+
+| Aspect                | Before    | After     |
+| --------------------- | --------- | --------- |
+| OS thread blocking    | ❌ Yes     | ✅ No      |
+| Parallel orgs         | ❌ Limited | ✅ Full    |
+| Semaphore utilization | ❌ Poor    | ✅ Optimal |
+| CPU utilization       | ❌ Idle    | ✅ High    |
+| Throughput            | ❌ Low     | ✅ High    |

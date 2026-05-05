@@ -1,0 +1,47 @@
+Resume headline 
+Java Backend Developer | Spring Boot | Microservices | REST APIs | SQL | Docker | Azure | 3 Years Experience
+
+
+Key skills 
+JavaSpring BootMicroservicesHibernate / JpaCore and Advance JavaRestful Web API DevelopmentRest APIsMultithreadingBackend DevelopmentSpring SecurityOauthMavenSQLMySQLDockerSnowflakeGithubPostgresqlAgileAPI GatewayDesign Patterns
+
+
+EmploymentAdd employment
+Backend Java Developer
+editOneTheme
+Accenture
+Full-time
+Dec 2022 to Present (3 years 3 months)
+Serving Notice Period
+Java Backend Developer with 3 years of experience in building scalable backend systems using Java, Spring Boot, and Microservices architecture. Strong expertise in designing secure, high-performance REST APIs, asynchronous processing, and backend performance optimization. Hands-on experience with relational and analytical databases including MySQL, PostgreSQL, and Snowflake, with a strong focus on query tuning, stored procedures, and cost-efficient data processing. Proficient in Docker, Liquibase, Git, Maven, and Postman, following Agile and CI/CD best practices. Worked across Healthcare and Supply Chain domains, delivering reliable, production-grade backend services with high availability and scalability. Key Achievements: • Built REST APIs supporting ~15,000 concurrent requests with high availability and zero downtime • Optimized Snowflake queries and stored procedures, improving performance by ~40% and reducing compute costs through cost tagging • Automated database schema migrations using Liquibase, enabling safe and consistent deployments • Recognized with the ACE (Accenture Celebrates Excellence) Award for delivering measurable business impact
+Projects
+Warehouse ManagementHealthcare Application – Doctor-Patient Connectivity
+Top 5 key skills:
+Spring Boot,Core Java,MySQL,Microservices,Rest API Design,JPA,SQL,java backend developer
+
+
+ProjectsAdd project
+Warehouse ManagementeditOneTheme
+Blue Yonder (Hyderabad: Offsite)
+Jul 2023 to Dec 2025 (Full Time)
+Project: Warehouse Management System (Supply Chain Domain) Designed and developed backend microservices using Java, Spring Boot, and RESTful APIs to support inventory, order processing, and booking operations. Built scalable and secure microservices-based architecture with inter-service communication and high availability. Implemented end-to-end backend modules handling high-volume transactional data and ensured data consistency across distributed services. Integrated Snowflake for analytics and reporting by writing and optimizing complex SQL queries, views, and stored procedures. Improved query performance and data processing efficiency through optimization and cost-aware design. Managed database schema versioning and automated deployments using Liquibase change sets. Performed unit testing, integration testing, and performance tuning to ensure API reliability and scalability. Collaborated with cross-functional teams in an Agile environment to deliver robust backend solutions.
+
+
+Healthcare Application – Doctor-Patient ConnectivityeditOneTheme
+Teladoc Health (Hyderabad: Offsite)
+Apr 2023 to Jun 2023 (Full Time)
+Project: Healthcare Application – Doctor-Patient Connectivity Contributed as part of the development team for a Ruby on Rails (ROR)-based healthcare application that connects doctors and patients. Assisted in building features such as appointment scheduling, patient records, and doctor-patient communication modules. Worked on REST API development and integration, backend enhancements, and bug fixing. Collaborated with the team to improve application performance and user experience.
+
+
+
+Profile summaryeditOneTheme
+Java Backend Developer with 3 years of experience designing and developing scalable microservices and high-performance RESTful APIs using Java and Spring Boot. Strong hands-on experience in microservices architecture, asynchronous processing, and backend system design. Extensive experience working with Snowflake for data processing, SQL optimization, and performance tuning, along with relational databases such as MySQL and PostgreSQL. Proven track record of improving system performance by around 40% and reducing cloud compute costs through efficient query optimization. Experienced in building highly available backend services handling high-volume workloads, following Agile development practices. Recognized with the ACE (Accenture Celebrates Excellence) Award for delivering measurable business impact in healthcare and supply chain project
+
+
+
+shared whole details.. u dont hurry,,, pls take enough time and carefully analyse this ,,u think how noukari will track the profile and will connect to the HR's... and same way give me the updated content .. so that i will use it ..
+
+NOTE:- while giving every updated section .. pls tell me what did u enhance that is worthy to push my profile top..
+
+
+pls go head..  if u need any more details also am ready to rpovide...pls feel free

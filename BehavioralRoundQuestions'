@@ -1,0 +1,279 @@
+✅ 1. Behavioral & Attitude Questions
+
+This round is mostly about you as a professional
+Expect questions like:
+
+✔ Tell me about yourself, your background, and your education/project roles. 
+
+
+✔ Why do you want to join GlobalLogic? 
+
+
+✔ What motivates you? goals and career aspirations? 
+
+
+✔ Describe a challenge you faced and how you solved it. 
+
+✔ What are your strengths and weaknesses? 
+
+
+✔ How do you handle tight deadlines or pressure? 
+
+===================================================================================================
+
+
+✅ 2. Project and Role Fit
+
+Real interview reports say managers go deep into your resume & projects rather than just surface-level questions:
+
+✔ Explain your project end-to-end — tech, design, challenges. 
+
+
+✔ Why did you use certain technologies?
+✔ What role did you play in your team?
+✔ If something failed in the project — how did you respond? 
+
+
+This tests:
+
+clarity of thought
+
+ownership
+
+decision-making
+
+ability to explain complex work clearly
+
+
+===================================================================================================
+
+✅ 3. Situational & Leadership Scenarios
+
+These are typical managerial-round situational questions:
+
+✔ If your code fails in production — what will you do? 
+
+
+✔ Describe how you would debug/live production issue. 
+
+
+✔ How would you handle conflicts in a team?
+✔ How would you deal with multiple priorities?
+
+⚡ They want to assess your:
+
+prioritization
+
+problem ownership
+
+team collaboration skills
+
+===================================================================================================
+
+✅ 4. Logical / Behavioural Thinking Questions
+
+Some managers may give you light puzzles or problem-solving questions to see your reasoning, not your coding skills. 
+
+
+Example topics they could ask you to reason about:
+
+Time-work problems
+
+Quant/aptitude
+
+Scenario puzzles
+
+
+<!-- ================================================================================================= -->
+
+
+                            ********* Answers ********                                             
+
+
+✔ Tell me about yourself, your background, and your education/project roles. 
+
+
+“Hi everyone, I’m Ajay. I graduated from GRIET in 2022 with  a bachelors degree in Electronics and Communication Engineering. Soon after, I began my career in IT with Accenture.
+
+I was initially assigned to a Ruby on Rails project in the Healthcare domain for the client Teladoc. Due to an early contract closure, I didn’t get much opportunity to contribute, but it helped me familiarize myself with enterprise processes and agile ways of working.
+
+Later, I moved into a Java-based project in the Supply Chain domain for the client BlueYonder, and I have been working here as a Java developer for almost three years. In this project, we work with multiple Spring Boot microservices, and my primary contributions have been to two services — the Data Pipeline Service and the Extensibility Service.
+Recently, I also had the opportunity to design and build a new Scheduler based migration Service, and that was a great learning experience in terms of design, scheduling, and performance considerations.
+
+From a technical perspective, I’m strong in Core Java, Java 8 features, Spring Framework, Spring Boot, REST APIs, and SOLID design principles.
+I enjoy building well-structured services with good performance, and minimal technical debt.”
+
+yeah thats about myself......
+================================================
+
+✔ Why do you want to join GlobalLogic? 
+
+
+
+**“I want to join GlobalLogic because, while researching the company, I came across a few things that genuinely excited me. What stood out first is how strongly GlobalLogic blends engineering excellence with real business impact.  and how they partner with global brands(Mercedes-Benz, Volvo, Bosch, Philips, Google, and Qualcomm.”) to build scalable, future-ready products.
+
+I was also impressed by the culture of continuous learning , innovation and collaboration — the focus on upskilling, internal mobility, and giving engineers space to explore new technologies. This matches the kind of environment I want to grow in.
+
+And honestly, another thing that stood out for me is how GlobalLogic emphasizes employee well-being and work-life balance. I personally value that a lot because it helps me stay productive, motivated, and consistently perform at my best.
+
+Summing up everything, I felt GlobalLogic is a place where I can contribute meaningfully and also grow as an engineer.
+===================================================
+
+✔ What motivates you? goals and career aspirations? 
+
+
+“What motivates me the most is solving real problems and seeing the impact of my work. Whenever I build something that improves performance, simplifies a process, or makes another team’s life easier, it genuinely drives me.
+I also enjoy learning new things and taking on responsibilities where I can grow technically and professionally.
+
+Goals and Career Aspirations – Interview Answer
+
+“In the short term, my goal is to strengthen my backend engineering skills — especially in designing scalable Spring Boot services, improving performance, and working on high-volume, production-scale systems. I want to continue learning best practices around concurrency, cloud-ready architectures, and data-intensive applications.”
+
+“In the long term, I see myself growing into a senior engineer or technical lead role where I can take end-to-end ownership of services, contribute to architectural decisions, and mentor junior engineers. I want to be someone the team can rely on not just for coding, but also for solutioning and problem-solving.”
+
+
+
+===================================================
+
+✔ Describe a challenge you faced and how you solved it. 
+
+
+✅ Challenge You Faced & How You Solved It (Your Scheduler Service Story)
+
+“One of the biggest challenges I recently faced was while building a scheduler service in our project.
+In the initial version, we assumed that the number of API calls the scheduler makes would be small. Since we were testing in our Dev environment where data volume is minimal, everything worked fine.”
+
+“But once the service moved to Production, we were suddenly dealing with a very large volume — around 15,000 API calls in a single job run.
+Because the initial implementation used a basic thread loop without proper concurrency, execution became extremely slow and even started timing out.”
+
+🔧 How I solved it
+1️⃣ Introduced real concurrency (Async + ExecutorService)
+
+“I redesigned the scheduler logic using Spring’s @Async + a tuned ExecutorService.
+This allowed us to fire controlled batches of concurrent API calls instead of a single-threaded loop.
+We configured the thread pool based on our system’s capacity so we could maximize throughput without overloading downstream services.”
+
+2️⃣ Optimized database loading
+
+“In the earlier version, we were using a normal JPA repository to load ~10,000 records.
+This was fine in Dev but in Prod it was taking close to 1 hour, mainly because JPA loads data row-by-row and applies transformations in Java.”
+
+“I rewrote this part using Snowflake external stages, so data loading happened through bulk operations.
+After this change, the same processing that earlier took ~1 hour started finishing in less than 10 seconds.”
+
+
+===================================================
+
+✔ What are your strengths and weaknesses? 
+
+“Coming to my strengths, I’m a strong backend engineer with hands-on experience in building scalable backend systems. While designing solutions, I focus on performance, concurrency, and making the system future-ready, not just solving the immediate requirement.”
+
+“I also have hands-on experience working with Snowflake. While many backend engineers are mainly exposed to databases like MySQL or PostgreSQL, I’ve worked on Snowflake for large-scale data processing, where systems need to handle very high data volumes efficiently. This has helped me understand how to design solutions for data at scale.”
+
+“Another strength is my ability to interact directly with clients and stakeholders. I’m comfortable gathering requirements, clarifying expectations, building the solution, and following up to address any issues or feedback. This helps ensure that what we build aligns well with business needs.”
+
+
+“One area I’m still working on is finding the right balance between helping fellow engineers and managing my own workload. I sometimes find it difficult to say ‘no’ when teammates need support, especially junior engineers.”
+
+“Over time, I’ve learned to handle this better by prioritizing my tasks and setting clear expectations, while still being available for guidance. This has helped me develop leadership skills, patience, and effective knowledge sharing, without impacting my delivery.”
+
+
+===================================================
+
+✔ How do you handle tight deadlines or pressure? 
+
+**“When I face tight deadlines or pressure, the first thing I do is prioritize my tasks based on client urgency and impact. When I log in, I usually spend the first 10 minutes planning my day — I make sticky notes or a small task list so I have a clear picture of what needs to be done and can stay productive.
+
+If I encounter any blockers, I immediately reach out to my lead or manager to involve the right tech leads, sometimes creating a quick ‘war room’ discussion. This helps resolve issues faster and prevents wasting time figuring out solutions on my own.
+
+This approach keeps me organized, ensures I focus on high-priority tasks, and allows me to deliver efficiently even under pressure.”**
+
+
+=============================================================================================================
+
+
+42Crunch:- 
+
+“In my project, security is primarily handled using Spring Security with OAuth2 and JWT-based authentication. The UI authenticates the user and sends a JWT token as a Bearer token in API requests. On the backend, we validate the token to identify the user and enforce authorization based on roles or privileges.”
+
+“While I was not involved in designing the entire security framework, I worked closely with secured APIs — validating user context, handling authorization failures, and ensuring APIs return proper HTTP status codes like 401, 403, and 400.”
+
+“I also worked on improving API robustness by fixing issues identified through 42Crunch, such as covering all possible response statuses, validating input parameters, and enforcing proper request constraints. This helped improve both API security and reliability.”
+
+“So my focus has been on applying security best practices at the API and backend level, while collaborating with leads for deeper security configurations.”
+
+
+
+
+“42Crunch scans our OpenAPI specifications to detect security, validation, and API design issues. Common findings include missing authentication or authorization definitions, incomplete/improper HTTP response codes, lack of input validation like field lengths or required parameters, and potential exposure of sensitive data.
+
+I worked on fixing several such issues by adding proper status codes, validating inputs, and making the API contracts more robust and compliant. This helped improve both security and API quality before production deployment.”
+
+Categories of issues 42Crunch usually flags:--
+
+- 1️⃣ Authentication & Authorization Issues
+- 2️⃣ Missing or Incorrect HTTP Status Codes
+- 3️⃣ Input Validation Issues
+- 4️⃣ Sensitive Data Exposure
+- 5️⃣ Weak API Design / Contract Issues
+- 6️⃣ Missing Rate Limiting 
+
+=============================================================================================================
+
+Situation
+
+“While working on a Snowflake stored procedure, my lead suggested using temporary tables instead of permanent tables to reduce storage costs.”
+
+Action
+
+“I respectfully raised a concern that temporary tables are session-scoped, so in the event of a Snowflake outage, any data stored in them would be lost. I explained that while permanent tables may incur slightly higher storage costs, they guarantee data persistence and reliability.
+I suggested a compromise: continue using permanent tables and periodically clean up old data to manage costs efficiently.”
+
+=============================================================================================================
+
+SnowFlake 
+
+- It is a cloud-based-data warehousing platform that helps store,process and analyze big data
+
+- runs on AWS, Azure and GCP making it fully colud nagtive
+
+Key features:-
+   - Auto scaling
+   - pay as u go
+   - multi-cloud-support
+   - zero copy cloning
+   - Time travel
+
+
+ Where SnowFlake is used
+    - Data warehousing'
+    - Financial Analytics
+    - ML and AI
+
+
+ Adv & Dis-Adv
+     Adv
+      - Fully managed cloud solution
+      - Auto-scaling & Performance optimization
+      - Advance security and data sharing
+    Dis-adv
+      - complex pricing: hard to estimate costs
+      - No on-premise option- its cloud only platform       
+
+
+
+
+
+
+
+
+
+=============================================================================================================
+Do u have any questions:-
+
+1) “Could you please tell me about the team structure and how roles are organized here?”
+2) “In my current project, we use Snowflake for handling large volumes of data. I’d be interested to know which database technologies the team uses here and the reasoning behind those choices.”
+3) “Apart from the tech stack in the job description, are there any other tools or frameworks the team uses? I’d like to get an idea so I can onboard smoothly if I join.”
+
+
+

@@ -1,0 +1,833 @@
+Multithreading is a technique where multiple threads execute tasks concurrently
+ (and possibly in parallel), allowing better CPU utilization and preventing the
+ application from being blocked by slow I/O operations.
+
+ 👉 Concurrency = dealing with multiple tasks at once  eg analogy:- 1 cook (chopping, stir curry, check rice, come back to chopping)
+ 👉 Parallelism = doing multiple tasks at the exact same time eg analogy:- Multiple cooks cook at same time.
+
+    Concurrency → keeps system responsive (non-blocking)
+    Parallelism → reduces execution time (faster processing)
+
+
+ Concurrency:-
+     Single CPU core is enough
+     Uses context switching
+     Threads take turns
+
+ Parallelism:-678
+     Requires multiple CPU cores
+     Threads truly run simultaneously
+
+
+| Feature   | Concurrency           | Parallelism              |
+| --------- | --------------------- | ------------------------ |
+| Execution | Tasks overlap         | Tasks run simultaneously |
+| CPU cores | Can be 1              | Needs multiple           |
+| Goal      | Better responsiveness | Better performance       |
+| Mechanism | Context switching     | True parallel execution  |
+
+
+
+
+* A process is an independent running program with its own memory. 
+* A thread is a lightweight execution unit within a process that shares memory. 
+* A task is a logical unit of work that is executed by a thread, usually managed by an executor.
+
+| Concept | What it is      | Memory        | Can execute? | Managed by |
+| ------- | --------------- | ------------- | ------------ | ---------- |
+| Process | Running program | Own memory    | ✔ Yes        | OS         |
+| Thread  | Execution unit  | Shared memory | ✔ Yes        | OS / JVM   |
+| Task    | Work definition | No memory     | ❌ No        | Executor   |
+
+
+
+------------------------------------------------------------------------------------------
+
+
+⚖️ Heavy vs Lightweight (intuition first)
+| Thing          | Heavy     | Lightweight |
+| -------------- | --------- | ----------- |
+| Cost to create | High      | Low         |
+| Memory usage   | Large     | Small       |
+| Startup time   | Slow      | Fast        |
+| Context switch | Expensive | Cheap       |
+
+
+Context switching:-
+===================
+* Context switching is the process of saving the state of one running task and restoring the state of another so the CPU can switch execution between them.
+
+🔁 What exactly happens during context switching?
+Step-by-step:
+
+1️⃣ CPU is running Thread A
+2️⃣ Thread A gets:
+
+Blocked (I/O)
+Time slice expires
+Higher priority thread arrives
+
+3️⃣ OS/JVM:
+
+Saves Thread A’s context
+Loads Thread B’s context
+
+4️⃣ CPU starts executing Thread B
+
+
+
+ ❗ Threads are HARD because:
+They share memory
+Execution order is unpredictable
+Bugs are non-deterministic
+Issues appear only in PROD 😅
+
+
+single-thread systems:-
+-----------------------
+| Drawback       | What Happens       | Why It’s Bad        |
+| -------------- | ------------------ | ------------------- |
+| Poor CPU usage | Uses only one core | Slow & wasteful     |
+| Blocking ops   | Whole app freezes  | Bad user experience |
+| One failure    | App crashes        | No fault tolerance  |
+
+
+🔹 What are Thread Groups?
+
+ThreadGroup is a way to:
+Group related threads
+Manage them together
+
+🔹 Why they were introduced
+
+Early Java wanted:
+Bulk thread management
+Error handling per group
+Security isolation
+
+Example:
+
+ThreadGroup group = new ThreadGroup("Workers");
+new Thread(group, task).start();
+new Thread(group, task).start();
+
+Then:
+Interrupt all threads
+Set priority
+Handle uncaught exceptions
+
+ThreadGroup provided:
+    ✅ Bulk thread interruption
+    ✅ Group-level exception handling
+       Max priority restriction
+       Active thread tracking
+
+WHY THREAD GROUPS ARE NOT USED NOW ❌
+
+1️⃣ NO REAL LIFECYCLE CONTROL (BIGGEST PROBLEM)
+    What developers wanted
+
+        Start threads
+        Stop them safely
+        Wait for completion
+        Restart if needed
+
+    What ThreadGroup gave
+
+        ❌ Only interrupt()
+        ❌ No shutdown()
+        ❌ No awaitTermination()
+📌 Production systems need graceful shutdown — ThreadGroup couldn’t do it
+
+2️⃣ INTERRUPT-BASED DESIGN IS UNSAFE
+    Result:
+        ❌ Threads never stopped
+        ❌ Memory leaks
+
+3️⃣ POOR ERROR HANDLING & NO RECOVERY
+ThreadGroup could catch uncaught exceptions:
+    But:
+
+    Only logs
+    No retry
+    No restart
+    No fallback logic
+
+    📌 Modern systems need:
+
+    Auto-restart
+    Circuit breakers
+    Health checks        
+
+
+4️⃣ NO RESOURCE MANAGEMENT
+   
+    Modern needs
+
+        Limit thread count
+        Queue tasks
+        Back-pressure
+        Avoid OOM errors
+
+    ThreadGroup reality
+new Thread(group, task).start(); // unlimited
+
+
+        ❌ Unlimited threads
+        ❌ No queue
+        
+        📌 This caused:
+        CPU exhaustion
+        Memory crashes
+        JVM instability    
+
+
+ | ThreadGroup Problem | ExecutorService Solution      |
+| ------------------- | ------------------------------ |
+| No lifecycle control| shutdown(), awaitTermination() |
+| Unlimited threads   | Fixed & cached pools           |
+| No task queue       | BlockingQueue                  |
+| Unsafe interrupt    | Graceful shutdown              |
+| No recovery         | Retry logic                    |
+| Hard monitoring     | Metrics support                |
+       
+
+
+
+            *** Too many threads reduce performance due to
+                - excessive context switching
+                    CPU busy switching
+                    App doing less real work
+
+                - memory overhead
+                    Each thread needs:
+                          Stack memory (≈ 1MB default)
+                - lock contention.
+                    Competing for same locks
+                    Waiting instead of working
+                - Scheduling Overhead
+                        OS scheduler gets overloaded deciding:
+                        “Who runs next?”
+
+2️⃣ How THREAD POOLS reduce context switching
+Core idea
+ - Reuse threads instead of creating new ones
+
+✅ With Thread Pool
+ExecutorService executor = Executors.newFixedThreadPool(5);
+executor.submit(task);
+
+What happens:
+
+Only 5 threads created
+Tasks are queued
+Threads reused
+
+
+
+🔄 Context Switching
+    One CPU core
+    CPU jumps between threads
+    Appears parallel
+    Actually sequential
+🧠 Illusion of parallelism
+
+⚡ Parallelism
+    Multiple CPU cores
+    Threads run truly at same time
+    Real performance gain
+
+
+ Virtual Threads & Context Switching (Java 21+ 🔥)
+    Virtual threads:
+        Park instead of block
+        JVM switches them without OS involvement
+        Cheaper context switches
+
+
+🧵 Traditional Threads vs Virtual Threads
+
+Platform (OS) threads: Each Java thread maps directly to an operating system thread.
+Expensive to create (MBs of stack memory).
+Context switching requires the OS to save/restore registers, stack pointers, etc.
+Blocking I/O (like waiting for a DB or HTTP call) ties up the OS thread.
+
+
+Virtual threads: Lightweight threads managed entirely by the JVM.
+Created in huge numbers (millions possible).
+Context switching is handled by the JVM, not the OS.
+When a virtual thread blocks (e.g., waiting for I/O), it parks instead of holding onto the OS thread.
+
+🔑 What “Park instead of Block” means
+In traditional threads: if you call a blocking API (like socket.read()), the OS thread is stuck until data arrives.
+
+In virtual threads: the JVM intercepts that blocking call, parks the virtual thread (saves its state), and frees the underlying OS thread to run something else.
+
+When data arrives, the JVM restores the virtual thread’s state and continues execution.
+
+👉 This makes blocking code behave like async code, but without callbacks or CompletableFuture complexity.        
+
+
+==============================================================================================================
+
+                                              Thread Pools
+
+❌ Without Thread Pool
+
+Every task does:
+
+new Thread(task).start();
+
+Problems:-(
+Thread creation is expensive
+Too many threads → context switching
+No control on concurrency
+Memory exhaustion
+Unpredictable behavior under load           
+
+
+✅ Thread Pool Solution
+
+Create a fixed number of threads once and reuse them to execute many tasks.
+
+
+ WHAT IS A THREAD POOL (Simple Definition)
+
+A thread pool is a collection of reusable worker threads that execute submitted tasks from a queue.
+
+
+CORE BUILDING BLOCKS (IMPORTANT)
+
+A thread pool consists of:
+Tasks  →  Queue  →  Worker Threads
+
+| Name            | Meaning            |
+| --------------- | ------------------ |
+| Executor        | Interface          |
+| ExecutorService | Extended interface |
+| Executors       | Factory class      |
+
+
+
+
+
+
+* COMMON THREAD POOL TYPES (VERY IMPORTANT)
+
+🔹 1. Fixed Thread Pool
+ExecutorService pool = Executors.newFixedThreadPool(4);
+
+✅ Best for:
+
+CPU-bound tasks
+Predictable load
+
+❌ Risk:
+
+Tasks pile up if too many submitted
+Not flexible for bursty workloads.
+--------------------------------------------------------------------------------------------------------------
+🔹 2. Cached Thread Pool
+ExecutorService pool = Executors.newCachedThreadPool();
+
+
+🧵 What is a CachedThreadPool?
+It creates new threads as needed but reuses previously constructed threads when they’re idle.
+Threads that are idle for 60 seconds are terminated and removed from the pool.
+There’s no fixed limit on the number of threads — it can grow dynamically depending on demand.
+
+⚡ When to Use CachedThreadPool
+Bursty, short-lived tasks:  
+Ideal when you have sudden spikes of many small tasks (like handling lots of incoming requests).
+
+I/O-bound workloads:  
+Good when tasks spend most of their time waiting (network calls, file reads), because threads can be reused efficiently.
+
+Unpredictable load:  
+If you don’t know in advance how many threads you’ll need, cached pools adapt automatically.
+
+⚠️ Not ideal for long-running tasks.
+    high memory/CPU usage.
+--------------------------------------------------------------------------------------------------------------
+🔹 3. Single Thread Executor
+ExecutorService pool = Executors.newSingleThreadExecutor();
+
+
+Guarantees:
+- When tasks must run sequentially (e.g., logging, order-sensitive operations).
+- Guarantees one-at-a-time execution.
+- Simplifies synchronization.
+
+--------------------------------------------------------------------------------------------------------------
+🔹 4. Scheduled Thread Pool
+ScheduledExecutorService scheduler =
+        Executors.newScheduledThreadPool(2);
+
+scheduler.scheduleAtFixedRate(
+    () -> System.out.println("Running"),
+    0, 5, TimeUnit.SECONDS
+);
+
+
+Use case:
+- For tasks that need delayed or periodic execution (like cron jobs, heartbeats).
+- Built-in scheduling support.
+- Handles repeated tasks efficiently
+
+⚠️ Overhead of scheduling.
+
+--------------------------------------------------------------------------------------------------------------
+ 5. WorkStealingPool
+
+ 🧵 What is WorkStealingPool?
+Introduced in Java 8 via Executors.newWorkStealingPool().
+Internally, it uses the ForkJoinPool framework.
+It creates a pool of worker threads equal to the number of available CPU cores by default.
+Each worker thread has its own task queue.
+
+⚡ How “Work Stealing” Works
+Normally, each worker thread takes tasks from its own queue.
+If a worker runs out of tasks, instead of sitting idle, it “steals” tasks from the queues of other busy workers.
+This balances the workload across threads and keeps all CPU cores busy.
+
+ ExecutorService pool = Executors.newWorkStealingPool();
+
+🎯 When to Use WorkStealingPool
+- Best for parallel, CPU-bound tasks that can be broken into smaller subtasks.
+- Ideal for divide-and-conquer algorithms (like recursive sorting, searching, graph traversal).
+- Good when tasks are independent and can run in parallel.
+
+
+--------------------------------------------------------------------------------------------------------------
+
+Virtual threads creation using executors:-
+
+ExecutorService executor =
+    Executors.newVirtualThreadPerTaskExecutor();
+
+* here number of OS threads are = no.of cpu cores always
+
+virtual threads are best for i/o or blocking threads .
+for CPU bound tasks this virtual threads  are not recommended bcs:-
+❌ Extra JVM scheduling layer 
+❌ Continuation bookkeeping 
+❌ No blocking benefit 
+❌ Slightly worse throughput
+
+
+--------------------------------------------------------------------------------------------------------------
+
+
+
+
+
+IMPORTANT METHODS IN ExecutorService
+
+🔸 submit()
+Future<Integer> future = executor.submit(() -> 10);
+
+Returns Future
+submit can accept both runnable and callable tasks as i/p.
+
+🔸 execute()
+executor.execute(() -> System.out.println("Task"));
+
+No return value
+Fire-and-forget
+callable can only accept runnable tasks as i/p.
+
+
+🔸 shutdown()
+
+Stop accepting new tasks
+Complete existing ones
+
+🔸 shutdownNow()
+
+Attempts to stop everything immediately
+
+
+
+* The main issue is that the default configurations are not always safe for production:
+
+Unbounded Queues (FixedThreadPool, SingleThreadExecutor):
+    - By default, they use a LinkedBlockingQueue with no upper limit.
+    - If tasks pile up faster than they’re processed, memory can grow until OutOfMemoryError.
+
+Unbounded Threads (CachedThreadPool):
+    - Creates new threads as needed, with no upper limit.
+    - Under heavy load, this can spawn thousands of threads → CPU thrashing, memory exhaustion.
+
+Silent Defaults:
+    Executors don’t let you easily configure rejection policies, queue sizes, or thread naming.
+    In production, you usually want fine-grained control.
+
+🎯 Best Practice in Production
+Use ThreadPoolExecutor directly if you need control over:
+    Core/max pool size
+    Queue capacity
+    Rejection policy
+    Thread naming and factory
+
+Use Executors for quick setups or small apps, but for production-grade systems, configure explicitly  
+
+Eg:-
+
+import java.util.concurrent.*;
+
+public class ThreadPoolExample {
+    public static void main(String[] args) {
+        // For a 4-core CPU
+        int corePoolSize = 4;   // minimum threads always alive
+        int maxPoolSize = 8;    // maximum threads allowed
+        long keepAliveTime = 30; // seconds for extra threads to stay alive
+        BlockingQueue<Runnable> queue = new ArrayBlockingQueue<>(100); // bounded queue
+
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+            corePoolSize,
+            maxPoolSize,
+            keepAliveTime,
+            TimeUnit.SECONDS,
+            queue,
+            Executors.defaultThreadFactory(),
+            new ThreadPoolExecutor.AbortPolicy() // rejection policy
+        );
+
+        // Submit tasks
+        for (int i = 1; i <= 20; i++) {
+            final int taskId = i;
+            executor.submit(() -> {
+                System.out.println("Task " + taskId + " executed by " + Thread.currentThread().getName());
+                try {
+                    Thread.sleep(1000); // simulate work
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+        }
+
+        // Shutdown gracefully
+        executor.shutdown();
+        try {
+            if (!executor.awaitTermination(60, TimeUnit.SECONDS)) {
+                executor.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            executor.shutdownNow();
+        }
+    }
+}
+
+
+
+==============================================================================================================
+
+🧵 Runnable
+Definition: An interface(Functional interface) in Java (java.lang.Runnable) with a single method:
+
+public void run();
+Purpose: Represents a task that can be executed by a thread.
+Return value: It does not return anything and cannot throw checked exceptions.
+
+Usage:
+
+java
+Runnable task = () -> {
+    System.out.println("Running in a thread!");
+};
+new Thread(task).start();
+
+Best for: Fire‑and‑forget tasks where you don’t need a result (logging, updating cache, sending notifications).
+
+
+🧵 Callable
+Definition: An interface(Functional interface) in Java (java.util.concurrent.Callable<V>) with a single method:
+
+V call() throws Exception;
+
+Purpose: Represents a task that can be executed by a thread and returns a result.
+Return value: Returns a value of type V and can throw checked exceptions.
+
+Usage:
+
+Callable<Integer> task = () -> {
+    return 42; // some computation
+};
+
+ExecutorService executor = Executors.newSingleThreadExecutor();
+Future<Integer> future = executor.submit(task);
+System.out.println("Result: " + future.get()); // prints 42
+executor.shutdown();
+Best for: Tasks where you need a result back (calculations, fetching data, processing).
+
+==============================================================================================================
+
+
+Future:-
+
+1️⃣ WHAT IS Future? (VERY SIMPLE)
+
+Future is a placeholder for a result that will be available in the future.
+
+You submit a task → you immediately get a Future object → result comes later.
+
+📦 Think of Future like a token 🎟️
+
+You order food 🍔
+They give you a token
+You come back later and collect food
+
+Token = Future
+
+
+
+import java.util.concurrent.*;
+
+public class Demo {
+    public static void main(String[] args) throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        Future<Integer> future = executor.submit(() -> {
+            System.out.println("Worker thread started...");
+            Thread.sleep(3000); // simulate long work
+            System.out.println("Worker thread finished!");
+            return 10 + 20;
+        });
+
+        System.out.println("Task submitted by main thread");
+
+        // Main thread can do other work here while worker thread is sleeping
+        for (int i = 1; i <= 5; i++) {
+            System.out.println("Main thread doing other work step " + i);
+            Thread.sleep(500);
+        }
+
+        // Now main thread explicitly waits for result
+        Integer result = future.get(); // <-- this blocks until worker finishes
+        System.out.println("Result received: " + result);
+
+        executor.shutdown();
+    }
+}
+
+
+🔴 IMPORTANT PROBLEM WITH Future
+future.get() BLOCKS ❌
+
+If result is not ready:
+    Main Thread waits
+    No async benefit
+
+==============================================================================================================
+
+* WHY CompletableFuture WAS INTRODUCED (Java 8)
+
+Problems with Future:
+❌ Blocking get()
+❌ Cannot chain tasks
+❌ No callbacks
+❌ Poor exception handling
+
+Solution:
+
+CompletableFuture = Future + callbacks + chaining + non-blocking    
+
+Definition:- CompletableFuture represents an asynchronous computation that can
+             be completed later and allows non-blocking callbacks and task chaining.
+
+What happens at supplyAsync()?
+🔹 Key rule
+    If you don’t provide an Executor, CompletableFuture uses:
+    ForkJoinPool.commonPool()
+
+    This pool:
+    Size ≈ number of CPU cores
+    Threads named like: ForkJoinPool.commonPool-worker-X
+
+
+Examples:-
+
+
+| Method          | Returns        |
+| --------------- | -------------- |
+| `runAsync()`    | No result      |
+| `supplyAsync()` | Returns result |
+
+
+
+
+
+
+
+1️⃣ COMPLETABLEFUTURE — NON-BLOCKING VERSION
+
+
+public class DemoCF {
+    public static void main(String[] args) throws Exception {
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        CompletableFuture<Integer> future =
+            CompletableFuture.supplyAsync(() -> {
+                System.out.println("Worker thread started...");
+                sleep(3000);
+                System.out.println("Worker thread finished!");
+                return 10 + 20;
+            }, executor);
+
+        System.out.println("Task submitted by main thread");
+
+        // Main thread continues
+        for (int i = 1; i <= 5; i++) {
+            System.out.println("Main thread doing other work " + i);
+            Thread.sleep(500);
+        }
+
+        System.out.println("Main thread NOT blocked");
+
+        executor.shutdown();
+    }
+
+    static void sleep(int ms) {
+        try { Thread.sleep(ms); } catch (Exception e) {}
+    }
+}
+
+
+2️⃣ CALLBACKS (THE REAL POWER 🔥)
+
+CompletableFuture
+    .supplyAsync(() -> {
+        System.out.println("Worker started");
+        sleep(2000);
+        return 100;
+    })
+    .thenAccept(result -> {
+        System.out.println("Callback received result: " + result);
+    });
+
+System.out.println("Main thread free");
+
+o/p:-
+Main thread free
+Worker started
+Callback received result: 100
+
+
+3️⃣ CHAINING TASKS
+
+CompletableFuture
+    .supplyAsync(() -> {
+        System.out.println("Fetching data");
+        return 10;
+    })
+    .thenApply(data -> {
+        System.out.println("Processing data");
+        return data * 2;
+    })
+    .thenApply(result -> {
+        System.out.println("Final calculation");
+        return result + 5;
+    })
+    .thenAccept(finalResult -> {
+        System.out.println("Result = " + finalResult);
+    });
+
+
+5️⃣ EXCEPTION HANDLING/ Fallback mech
+
+CompletableFuture
+    .supplyAsync(() -> {
+        if (true) throw new RuntimeException("DB failed");
+        return "OK";
+    })
+    .thenApply(data -> data + " processed")
+    .exceptionally(ex -> {
+        System.out.println("Error handled: " + ex.getMessage());
+        return "Fallback value";
+    })
+    .thenAccept(result -> {
+        System.out.println("Final result: " + result);
+    });
+
+o/p:-
+Error handled: DB failed
+Final result: Fallback value
+
+
+
+Parallelsim:-
+
+CompletableFuture<Integer> f1 =
+    CompletableFuture.supplyAsync(() -> {
+        System.out.println("f1 running on: " + Thread.currentThread().getName());
+        sleep(2000);
+        return 10;
+    });
+
+CompletableFuture<Integer> f2 =
+    CompletableFuture.supplyAsync(() -> {
+        System.out.println("f2 running on: " + Thread.currentThread().getName());
+        sleep(3000);
+        return 20;
+    });
+
+CompletableFuture
+    .thenCombine(f1, f2, (a, b) -> {
+        System.out.println("Combining on: " + Thread.currentThread().getName());
+        return a + b;
+    })
+    .thenAccept(result -> {
+        System.out.println("Final result = " + result +
+            " on: " + Thread.currentThread().getName());
+    });
+
+
+Main Thread
+   |
+   |-- submit f1 --------------------> worker-1 (sleep 2s → 10)
+   |
+   |-- submit f2 --------------------> worker-2 (sleep 3s → 20)
+   |
+   |-- exits (not blocked)
+   
+worker-1 completes f1
+worker-2 completes f2
+   |
+   |-- worker-2 runs thenCombine(10, 20)
+   |
+   |-- worker-2 runs thenAccept(30)
+
+
+
+--------------------------------------------------------------------------------------------------------------
+
+❓ Why ThreadLocal?
+
+👉 Because it lets us store request-specific data once and access it anywhere without passing it through every method.
+
+❓ What’s the risk?
+
+👉 When work moves to another thread (async), that stored data is not available unless we pass it manually.
+
+
+eg:- Suppose every request has a userId/requestID/authToken.
+     userId = "AJAY123"
+     Now all layers need it.
+     Without ThreadLocal, you must pass it everywhere:
+
+     controller(userId)
+        service(userId)
+            dao(userId)
+
+     Code becomes messy because every method must carry the same parameter.
+
+     solution:-
+
+     ThreadLocal<String> userContext = new ThreadLocal<>();
+     Set value
+     userContext.set("AJAY123");
+     Get value anywhere
+     String user = userContext.get();
+
+     Now you don't need to pass userId in every method.
